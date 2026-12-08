@@ -9,6 +9,47 @@ namespace Asuka.Tests.App;
 public sealed class GroupManagementPolicyTests
 {
     [TestMethod]
+    public async Task RosterTracksNewPersonasJoinsCapacityAndDeparturesForTheSendingIdentity()
+    {
+        await using var store = new AsukaStore();
+        await using var platform = new PlatformService(store);
+        await platform.SaveUserAsync(new User("Owner", id: "owner"));
+        await platform.SaveUserAsync(new User("Bot", id: "bot"));
+        platform.RegisterBot("bot");
+        await platform.CreateGroupAsync(new Group("Group", id: "group", maxMemberCount: 3), "owner");
+        await platform.AddMemberAsync("group", "bot", "owner");
+
+        var initial = await GroupManagementRoster.LoadAsync(store, "group", "owner");
+        Assert.AreEqual(GroupRole.Owner, initial.Actor?.Role);
+        Assert.IsTrue(initial.CanAddMember);
+        Assert.IsEmpty(initial.Candidates);
+
+        await platform.SaveUserAsync(new User("New persona", id: "new"));
+        var beforeJoin = await GroupManagementRoster.LoadAsync(store, "group", "owner");
+        Assert.AreEqual("new", beforeJoin.Candidates.Single().Id);
+        var outsider = await GroupManagementRoster.LoadAsync(store, "group", "new");
+        Assert.IsNull(outsider.Actor);
+        Assert.IsFalse(outsider.CanAddMember);
+
+        await platform.AddMemberAsync("group", "new", "owner", GroupMemberChangeReason.Administrative);
+        await platform.SetAdminAsync("group", "new", "owner", true);
+        var afterPromotion = await GroupManagementRoster.LoadAsync(store, "group", "new");
+        Assert.AreEqual(GroupRole.Admin, afterPromotion.Actor?.Role);
+        Assert.IsFalse(afterPromotion.CanAddMember);
+        Assert.IsEmpty(afterPromotion.Candidates);
+
+        await platform.RemoveMemberAsync("group", "new", "owner", GroupMemberChangeReason.Administrative);
+        var afterRemoval = await GroupManagementRoster.LoadAsync(store, "group", "bot");
+        Assert.AreEqual(GroupRole.Member, afterRemoval.Actor?.Role);
+        Assert.IsTrue(afterRemoval.CanAddMember);
+        Assert.AreEqual("new", afterRemoval.Candidates.Single().Id);
+        Assert.IsNull((await GroupManagementRoster.LoadAsync(store, "group", "new")).Actor);
+
+        await platform.DeleteGroupAsync("group", "owner");
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => GroupManagementRoster.LoadAsync(store, "group", "owner"));
+    }
+
+    [TestMethod]
     public void AnonymousSettingRequiresOneBot11AndAnAdministratorWithoutASelectedTarget()
     {
         foreach (var protocol in Enum.GetValues<ProtocolKind>())
@@ -43,16 +84,19 @@ public sealed class GroupManagementPolicyTests
     }
 
     [TestMethod]
-    public void OneBot12HidesQqModerationProfilesAndNudgesEvenForOwner()
+    [DataRow(ProtocolKind.OneBotV12)]
+    public void OwnerCanRemoveMembersWhenProtocolHasNoQqModerationControls(ProtocolKind protocol)
     {
-        var policy = Policy(ProtocolKind.OneBotV12, GroupRole.Owner, GroupRole.Member);
+        var policy = Policy(protocol, GroupRole.Owner, GroupRole.Member);
 
         Assert.IsFalse(policy.CanSetWholeMute);
         Assert.IsFalse(policy.CanEditCard);
         Assert.IsFalse(policy.CanEditTitle);
         Assert.IsFalse(policy.CanManageAdmin);
         Assert.IsFalse(policy.CanMute);
-        Assert.IsFalse(policy.CanRemove);
+        Assert.IsTrue(policy.CanRemove);
+        Assert.IsFalse(Policy(protocol, GroupRole.Admin, GroupRole.Admin).CanRemove);
+        Assert.IsFalse(Policy(protocol, GroupRole.Member, GroupRole.Member).CanRemove);
         Assert.IsFalse(policy.CanNudge);
         Assert.IsFalse(policy.GetProfileChanges("changed card", "changed title").HasChanges);
     }
@@ -119,6 +163,7 @@ public sealed class GroupManagementPolicyTests
         Assert.IsTrue(self.CanEditTitle);
         Assert.IsFalse(self.CanManageAdmin);
         Assert.IsFalse(self.CanMute);
+        Assert.IsFalse(self.CanRemove);
         Assert.IsTrue(admin.CanManageAdmin);
         Assert.IsTrue(admin.CanMute);
         Assert.IsTrue(admin.CanRemove);

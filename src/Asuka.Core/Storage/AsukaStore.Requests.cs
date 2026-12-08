@@ -63,121 +63,132 @@ public sealed partial class AsukaStore
             StoreChangeKind.Requests | StoreChangeKind.Friendships,
             cancellationToken);
 
-    internal Task<GroupMember> AcceptGroupRequestAsync(
-        PendingRequest request,
+    internal Task<(GroupMember Member, IReadOnlyList<string> Recipients)> AddMemberAsync(
         string groupId,
         string userId,
-        string operatorId,
+        string? operatorId,
+        PendingRequest? request,
+        IReadOnlyCollection<string> botIds,
         CancellationToken cancellationToken) =>
         WriteAsync(
             async token =>
             {
                 using var transaction = _connection.BeginTransaction(deferred: false);
-                int maxMemberCount;
-                using (var groupCommand = _connection.CreateCommand())
-                {
-                    groupCommand.Transaction = transaction;
-                    groupCommand.CommandText = "SELECT max_member_count FROM groups WHERE id=$id LIMIT 1;";
-                    Add(groupCommand, "$id", groupId);
-                    var value = await groupCommand.ExecuteScalarAsync(token).ConfigureAwait(false);
-                    if (value is null)
-                    {
-                        throw new PlatformException(PlatformError.GroupNotFound, $"Group not found: {groupId}")
-                        {
-                            GroupId = groupId,
-                            ResourceId = groupId,
-                        };
-                    }
-
-                    maxMemberCount = Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
-                }
-
-                if (!await ExistsAsync("users", userId, token, transaction).ConfigureAwait(false))
-                {
-                    throw new PlatformException(PlatformError.UserNotFound, $"User not found: {userId}")
-                    {
-                        UserId = userId,
-                        ResourceId = userId,
-                    };
-                }
-
-                if (!await MemberExistsAsync(groupId, operatorId, transaction, token).ConfigureAwait(false))
-                {
-                    throw new PlatformException(
-                        PlatformError.NotAMember,
-                        $"User {operatorId} is not a member of group {groupId}")
-                    {
-                        GroupId = groupId,
-                        UserId = operatorId,
-                    };
-                }
-
-                if (await MemberExistsAsync(groupId, userId, transaction, token).ConfigureAwait(false))
-                {
-                    throw new PlatformException(
-                        PlatformError.AlreadyExists,
-                        $"Already exists: User {userId} is already a member of group {groupId}")
-                    {
-                        GroupId = groupId,
-                        UserId = userId,
-                    };
-                }
-
-                if (request.Kind is RequestKind.GroupJoin or RequestKind.GroupInvitedJoin)
-                {
-                    using var authority = _connection.CreateCommand();
-                    authority.Transaction = transaction;
-                    authority.CommandText = "SELECT role FROM group_members WHERE group_id=$group_id AND user_id=$user_id;";
-                    Add(authority, "$group_id", groupId);
-                    Add(authority, "$user_id", request.SelfId);
-                    var role = await authority.ExecuteScalarAsync(token).ConfigureAwait(false) as string;
-                    if (role is not ("admin" or "owner"))
-                    {
-                        throw new PlatformException(PlatformError.NotPermitted,
-                            "Administrator privileges are required to resolve group requests");
-                    }
-                }
-
-                using (var countCommand = _connection.CreateCommand())
-                {
-                    countCommand.Transaction = transaction;
-                    countCommand.CommandText = "SELECT COUNT(*) FROM group_members WHERE group_id=$group_id;";
-                    Add(countCommand, "$group_id", groupId);
-                    var count = Convert.ToInt32(
-                        await countCommand.ExecuteScalarAsync(token).ConfigureAwait(false),
-                        System.Globalization.CultureInfo.InvariantCulture);
-                    if (count >= maxMemberCount)
-                    {
-                        throw new PlatformException(
-                            PlatformError.NotPermitted,
-                            $"The group has reached its member limit of {maxMemberCount}")
-                        {
-                            GroupId = groupId,
-                        };
-                    }
-                }
-
-                var member = new GroupMember(groupId, userId);
-                using (var memberCommand = _connection.CreateCommand())
-                {
-                    memberCommand.Transaction = transaction;
-                    memberCommand.CommandText = """
-                        INSERT INTO group_members(
-                            group_id, user_id, card, role, title, joined_at, last_sent_at, muted_until)
-                        VALUES($group_id, $user_id, '', 'member', '', $joined_at, NULL, NULL);
-                        """;
-                    Add(memberCommand, "$group_id", groupId);
-                    Add(memberCommand, "$user_id", userId);
-                    Add(memberCommand, "$joined_at", ToTimestamp(member.JoinedAt));
-                    _ = await memberCommand.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-                }
-
-                await MarkAcceptedAsync(request.Id, request.SelfId, transaction, token).ConfigureAwait(false);
+                var result = await InsertGroupMemberAsync(groupId, userId, operatorId, request, botIds, transaction, token).ConfigureAwait(false);
                 await transaction.CommitAsync(token).ConfigureAwait(false);
-                return member;
+                return result;
             },
-            StoreChangeKind.Requests | StoreChangeKind.Members,
+            request is null ? StoreChangeKind.Members : StoreChangeKind.Members | StoreChangeKind.Requests,
             cancellationToken);
+
+    private async Task<(GroupMember Member, IReadOnlyList<string> Recipients)> InsertGroupMemberAsync(
+        string groupId, string userId, string? operatorId, PendingRequest? request, IReadOnlyCollection<string> botIds,
+        SqliteTransaction transaction, CancellationToken token)
+    {
+        int maxMemberCount;
+        using (var groupCommand = _connection.CreateCommand())
+        {
+            groupCommand.Transaction = transaction;
+            groupCommand.CommandText = "SELECT max_member_count FROM groups WHERE id=$id LIMIT 1;";
+            Add(groupCommand, "$id", groupId);
+            var value = await groupCommand.ExecuteScalarAsync(token).ConfigureAwait(false);
+            if (value is null)
+            {
+                throw new PlatformException(PlatformError.GroupNotFound, $"Group not found: {groupId}")
+                {
+                    GroupId = groupId,
+                    ResourceId = groupId,
+                };
+            }
+
+            maxMemberCount = Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (!await ExistsAsync("users", userId, token, transaction).ConfigureAwait(false))
+        {
+            throw new PlatformException(PlatformError.UserNotFound, $"User not found: {userId}")
+            {
+                UserId = userId,
+                ResourceId = userId,
+            };
+        }
+
+        if (operatorId is not null && !await MemberExistsAsync(groupId, operatorId, transaction, token).ConfigureAwait(false))
+        {
+            throw new PlatformException(
+                PlatformError.NotAMember,
+                $"User {operatorId} is not a member of group {groupId}")
+            {
+                GroupId = groupId,
+                UserId = operatorId,
+            };
+        }
+
+        if (await MemberExistsAsync(groupId, userId, transaction, token).ConfigureAwait(false))
+        {
+            throw new PlatformException(
+                PlatformError.AlreadyExists,
+                $"Already exists: User {userId} is already a member of group {groupId}")
+            {
+                GroupId = groupId,
+                UserId = userId,
+            };
+        }
+
+        if (request?.Kind is RequestKind.GroupJoin or RequestKind.GroupInvitedJoin)
+        {
+            using var authority = _connection.CreateCommand();
+            authority.Transaction = transaction;
+            authority.CommandText = "SELECT role FROM group_members WHERE group_id=$group_id AND user_id=$user_id;";
+            Add(authority, "$group_id", groupId);
+            Add(authority, "$user_id", request.SelfId);
+            var role = await authority.ExecuteScalarAsync(token).ConfigureAwait(false) as string;
+            if (role is not ("admin" or "owner"))
+            {
+                throw new PlatformException(PlatformError.NotPermitted,
+                    "Administrator privileges are required to resolve group requests");
+            }
+        }
+
+        using (var countCommand = _connection.CreateCommand())
+        {
+            countCommand.Transaction = transaction;
+            countCommand.CommandText = "SELECT COUNT(*) FROM group_members WHERE group_id=$group_id;";
+            Add(countCommand, "$group_id", groupId);
+            var count = Convert.ToInt32(
+                await countCommand.ExecuteScalarAsync(token).ConfigureAwait(false),
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (count >= maxMemberCount)
+            {
+                throw new PlatformException(
+                    PlatformError.NotPermitted,
+                    $"The group has reached its member limit of {maxMemberCount}")
+                {
+                    GroupId = groupId,
+                };
+            }
+        }
+
+        var member = new GroupMember(groupId, userId);
+        using (var memberCommand = _connection.CreateCommand())
+        {
+            memberCommand.Transaction = transaction;
+            memberCommand.CommandText = """
+                INSERT INTO group_members(
+                    group_id, user_id, card, role, title, joined_at, last_sent_at, muted_until)
+                VALUES($group_id, $user_id, '', 'member', '', $joined_at, NULL, NULL);
+                """;
+            Add(memberCommand, "$group_id", groupId);
+            Add(memberCommand, "$user_id", userId);
+            Add(memberCommand, "$joined_at", ToTimestamp(member.JoinedAt));
+            _ = await memberCommand.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        if (request is not null)
+            await MarkAcceptedAsync(request.Id, request.SelfId, transaction, token).ConfigureAwait(false);
+        var recipients = await ReadGroupBotRecipientsAsync(groupId, botIds, transaction, token).ConfigureAwait(false);
+        return (member, recipients);
+    }
 
     public Task SaveAsync(PendingRequest request, CancellationToken cancellationToken = default) =>
         WriteAsync(
