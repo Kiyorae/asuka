@@ -89,12 +89,13 @@ public sealed partial class SettingsPage : UserControl, IDisposable
                 ? draft.Transport
                 : TransportMode.WebSocketServer;
             ProtocolBox.SelectedItem = draft.Protocol;
-            TransportBox.SelectedItem = draft.Protocol == ProtocolKind.Milky ? null : _lastOneBotTransport;
+            TransportBox.SelectedItem = draft.Protocol.IsOneBot() ? _lastOneBotTransport : null;
             HostBox.Text = draft.Host;
             PortBox.Value = draft.Port;
             PathBox.Text = draft.Path;
             AdvertisedHostBox.Text = draft.AdvertisedHost ?? string.Empty;
             TokenBox.Password = draft.AccessToken;
+            ApplicationIdBox.Text = draft.ApplicationId;
             WebhookBox.Text = draft.WebhookUrls;
             OneBotWebhookBox.Text = draft.OneBotWebhookUrls;
             WebhookSecretBox.Password = draft.OneBotWebhookSecret;
@@ -250,16 +251,13 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             var preferences = new AppPreferences
             {
                 Protocol = protocol,
-                Transport = protocol == ProtocolKind.Milky
-                    ? TransportMode.MilkyService
-                    : transport is TransportMode.WebSocketServer or TransportMode.WebSocketClient or TransportMode.OneBotHttpServer
-                        ? transport
-                        : _lastOneBotTransport,
+                Transport = protocol.SelectTransport(transport),
                 Host = HostBox.Text,
                 Port = port,
                 Path = PathBox.Text,
                 AdvertisedHost = string.IsNullOrWhiteSpace(AdvertisedHostBox.Text) ? null : AdvertisedHostBox.Text.Trim(),
                 AccessToken = TokenBox.Password,
+                ApplicationId = ApplicationIdBox.Text.Trim(),
                 WebhookUrls = WebhookBox.Text,
                 OneBotWebhookUrls = OneBotWebhookBox.Text,
                 OneBotWebhookSecret = WebhookSecretBox.Password,
@@ -347,7 +345,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             return;
         }
 
-        if (ProtocolBox.SelectedItem is ProtocolKind.Milky)
+        if (ProtocolBox.SelectedItem is not ProtocolKind protocol || !protocol.IsOneBot())
         {
             return;
         }
@@ -376,18 +374,20 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         try
         {
             RateLimitBox.Visibility = protocol == ProtocolKind.OneBotV11 ? Visibility.Visible : Visibility.Collapsed;
-            HeartbeatSwitch.Visibility = HeartbeatIntervalBox.Visibility = protocol != ProtocolKind.Milky ? Visibility.Visible : Visibility.Collapsed;
+            ApplicationIdBox.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
+            TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : "Access token";
+            HeartbeatSwitch.Visibility = HeartbeatIntervalBox.Visibility = protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;
             WebhookBox.Visibility = protocol == ProtocolKind.Milky ? Visibility.Visible : Visibility.Collapsed;
-            OneBotWebhookBox.Visibility = WebhookTimeoutBox.Visibility = protocol != ProtocolKind.Milky ? Visibility.Visible : Visibility.Collapsed;
+            OneBotWebhookBox.Visibility = WebhookTimeoutBox.Visibility = protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;
             WebhookSecretBox.Visibility = protocol == ProtocolKind.OneBotV11 ? Visibility.Visible : Visibility.Collapsed;
             var effectiveTransport = TransportBox.SelectedItem is TransportMode selected ? selected : _lastOneBotTransport;
             var polling = protocol == ProtocolKind.OneBotV12 && effectiveTransport == TransportMode.OneBotHttpServer;
             HttpEventsSwitch.Visibility = HttpEventBufferBox.Visibility = polling ? Visibility.Visible : Visibility.Collapsed;
-            var reconnect = protocol != ProtocolKind.Milky && effectiveTransport == TransportMode.WebSocketClient;
+            var reconnect = protocol.IsOneBot() && effectiveTransport == TransportMode.WebSocketClient;
             ReconnectSwitch.Visibility = ReconnectBox.Visibility = reconnect ? Visibility.Visible : Visibility.Collapsed;
-            PathBox.Visibility = protocol != ProtocolKind.Milky && effectiveTransport != TransportMode.OneBotHttpServer
+            PathBox.Visibility = protocol.IsOneBot() && effectiveTransport != TransportMode.OneBotHttpServer
                 ? Visibility.Visible : Visibility.Collapsed;
-            if (protocol == ProtocolKind.Milky)
+            if (!protocol.IsOneBot())
             {
                 if (TransportBox.SelectedItem is TransportMode mode)
                 {
@@ -395,10 +395,10 @@ public sealed partial class SettingsPage : UserControl, IDisposable
                 }
 
                 TransportBox.SelectedItem = null;
-                TransportBox.PlaceholderText = nameof(TransportMode.MilkyService);
+                TransportBox.PlaceholderText = protocol.SelectTransport(effectiveTransport).ToString();
                 TransportBox.IsEnabled = false;
                 PathBox.IsEnabled = false;
-                WebhookBox.IsEnabled = true;
+                WebhookBox.IsEnabled = protocol == ProtocolKind.Milky;
                 return;
             }
 
@@ -422,6 +422,11 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         var host = string.IsNullOrWhiteSpace(HostBox.Text) ? "127.0.0.1" : HostBox.Text.Trim();
         var port = double.IsFinite(PortBox.Value) && PortBox.Value is >= 1 and <= 65535 ? (int)PortBox.Value : 5700;
         var advertisedHost = string.IsNullOrWhiteSpace(AdvertisedHostBox.Text) ? host : AdvertisedHostBox.Text.Trim();
+        if (ProtocolBox.SelectedItem is ProtocolKind botApi && botApi.IsBotApi())
+        {
+            EndpointPreview.Text = AppPreferences.BotApiEndpointPreview(botApi, host, port);
+            return;
+        }
         if (ProtocolBox.SelectedItem is ProtocolKind.Milky)
         {
             EndpointPreview.Text = $"HTTP API: http://{host}:{port}/api/*    Events: ws://{host}:{port}/event\nMedia URLs: http://{advertisedHost}:{port}/assets/*";

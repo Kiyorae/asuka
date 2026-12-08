@@ -9,6 +9,32 @@ namespace Asuka.Tests.App;
 public sealed class AppPreferencesTests
 {
     [TestMethod]
+    [DataRow(ProtocolKind.Feishu)]
+    public void BotApisUseTheirServiceTransportAndKeepAppSecretsOutOfSettings(ProtocolKind protocol)
+    {
+        var preferences = new AppPreferences
+        {
+            Protocol = protocol,
+            Transport = TransportMode.WebSocketClient,
+            ApplicationId = "test-app",
+            AccessToken = "local-app-secret",
+            OneBotWebhookUrls = "unused old receiver",
+        };
+        var settings = preferences.ToConnectionSettings();
+        settings.Validate();
+        Assert.AreEqual(TransportMode.BotApiService, settings.Transport);
+        Assert.AreEqual(preferences.ApplicationId, settings.ApplicationId);
+        Assert.ThrowsExactly<InvalidOperationException>((settings with { AccessToken = "" }).Validate);
+        Assert.ThrowsExactly<InvalidOperationException>((settings with { Host = "0.0.0.0" }).Validate);
+        var json = JsonSerializer.Serialize(preferences, AppPreferences.SerializerOptions);
+        Assert.DoesNotContain(preferences.AccessToken, json);
+        var reloaded = JsonSerializer.Deserialize<AppPreferences>(json, AppPreferences.SerializerOptions)!;
+        Assert.AreEqual(protocol, reloaded.Protocol);
+        Assert.AreEqual(preferences.ApplicationId, reloaded.ApplicationId);
+        Assert.AreEqual(TransportMode.WebSocketServer, ProtocolKind.OneBotV12.SelectTransport(settings.Transport));
+    }
+
+    [TestMethod]
     public void PersistedPreferencesNeverContainEndpointOrWebhookCredentials()
     {
         var preferences = new AppPreferences

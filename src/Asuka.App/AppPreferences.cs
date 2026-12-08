@@ -19,6 +19,7 @@ public sealed record AppPreferences
     public ushort Port { get; init; } = ConnectionSettings.DefaultPort;
     public string Path { get; init; } = string.Empty;
     public string? AdvertisedHost { get; init; }
+    public string ApplicationId { get; init; } = string.Empty;
     [JsonIgnore]
     public string AccessToken { get; init; } = string.Empty;
     public string WebhookUrls { get; init; } = string.Empty;
@@ -41,18 +42,28 @@ public sealed record AppPreferences
     public string? PersonaId { get; init; }
     public AppThemePreference Theme { get; init; } = AppThemePreference.System;
 
+    internal static string BotApiEndpointPreview(ProtocolKind protocol, string host, int port)
+    {
+        var endpoint = $"http://{host}:{port}";
+        return protocol switch
+        {
+            ProtocolKind.Feishu => $"API base: {endpoint} · Token: POST /open-apis/auth/v3/tenant_access_token/internal · Long connection: POST /callback/ws/endpoint",
+            _ => throw new ArgumentOutOfRangeException(nameof(protocol)),
+        };
+    }
+
     public ConnectionSettings ToConnectionSettings()
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(HeartbeatIntervalMilliseconds);
-        var transport = Protocol == ProtocolKind.Milky ? TransportMode.MilkyService : Transport;
         return new ConnectionSettings
         {
-            Transport = transport,
+            Transport = Protocol.SelectTransport(Transport),
             Host = Host.Trim(),
             Port = Port,
             Path = Path.Trim(),
             AdvertisedHost = string.IsNullOrWhiteSpace(AdvertisedHost) ? null : AdvertisedHost.Trim(),
             AccessToken = AccessToken,
+            ApplicationId = ApplicationId.Trim(),
             MilkyWebhookUrls = WebhookUrls
                 .Split(['\r', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             OneBotWebhookUrls = OneBotWebhookUrls
