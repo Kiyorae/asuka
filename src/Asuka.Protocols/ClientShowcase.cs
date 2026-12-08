@@ -131,6 +131,8 @@ public sealed class ClientShowcase
             else
             {
                 var content = CreateContent(phase, chat, sender, target, capabilities);
+                if (capabilities.IsBotApi && content.Any(segment => !capabilities.SupportsSegment(segment)))
+                    content = [new TextSegment(content.TextPreview())];
                 if (content.Any(segment => !SupportsRecursively(segment, capabilities)))
                     throw new InvalidOperationException("The showcase selected a segment unavailable in the current protocol.");
                 var message = await _platform.SendMessageAsync(chat.Scene, chat.PeerId, sender, chat.SelfId, content, cancellationToken)

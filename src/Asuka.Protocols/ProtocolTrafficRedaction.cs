@@ -67,6 +67,11 @@ internal static partial class ProtocolTrafficRedaction
     private static bool IsSecretKey(string key) =>
         key.Equals("download_token", StringComparison.OrdinalIgnoreCase)
         || key.Equals("access_token", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("tenant_access_token", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("app_secret", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("AppSecret", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("clientSecret", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("ticket", StringComparison.OrdinalIgnoreCase)
         || key.Equals("authorization", StringComparison.OrdinalIgnoreCase)
         || key.Equals("proxy-authorization", StringComparison.OrdinalIgnoreCase)
         || key.Equals("cookie", StringComparison.OrdinalIgnoreCase)

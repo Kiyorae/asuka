@@ -178,7 +178,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
 
     public bool HasReadyMessageContext => (IsShowcaseMode && _initialized)
         || _session?.State.Kind is SessionStateKind.Ready or SessionStateKind.Connected
-        || (_session?.State.IsActive == true && Preferences.Protocol != ProtocolKind.Milky
+        || (_session?.State.IsActive == true && Preferences.Protocol.IsOneBot()
             && !string.IsNullOrWhiteSpace(Preferences.OneBotWebhookUrls));
 
     public string ConnectionStatus
@@ -369,6 +369,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
                 HeartbeatIntervalMilliseconds = Preferences.HeartbeatIntervalMilliseconds,
             },
             ProtocolKind.Milky => new MilkyProtocol(BotPersona.Id, Platform, Media),
+            ProtocolKind.Feishu => new FeishuBotProtocol(BotPersona.Id, Platform, settings),
             _ => throw new InvalidOperationException("Unsupported protocol selection."),
         };
 
@@ -452,8 +453,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(preferences), "The queued action interval must be between 0 and 3600000 ms.");
         if (IsShowcaseMode && preferences.BotUserId != ClientShowcase.BotId)
             throw new InvalidOperationException("Demo mode uses the fixed Asuka Bot account.");
-        var requiresServerToken = preferences.Protocol == ProtocolKind.Milky
-            || preferences.Transport is TransportMode.WebSocketServer or TransportMode.OneBotHttpServer;
+        var requiresServerToken = preferences.Protocol.SelectTransport(preferences.Transport) != TransportMode.WebSocketClient;
         if (requiresServerToken && string.IsNullOrWhiteSpace(preferences.AccessToken))
         {
             preferences = preferences with { AccessToken = CreateAccessToken() };
@@ -484,9 +484,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             ActiveUserId = activePersona.Id,
             BotUserId = botPersona.Id,
             PersonaId = null,
-            Transport = preferences.Protocol == ProtocolKind.Milky
-                ? TransportMode.MilkyService
-                : preferences.Transport,
+            Transport = settings.Transport,
         };
         _chatSelectionVersion++;
         _isSelectingChat = false;
@@ -1207,12 +1205,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
     private void OnTrafficObserved(object? sender, TrafficEntry entry)
     {
         var detail = entry.Payload.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        var protocol = Preferences.Protocol switch
-        {
-            ProtocolKind.OneBotV12 => "OneBot V12",
-            ProtocolKind.Milky => "Milky",
-            _ => "OneBot V11",
-        };
+        var protocol = Preferences.Protocol.DisplayName();
         AddRawTraffic(new LogEntryItem(entry.Timestamp, "Protocol", entry.Summary, detail, entry.Direction,
             protocol, ActivityFilter.IsFailure(entry)));
     }

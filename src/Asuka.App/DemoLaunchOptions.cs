@@ -32,7 +32,8 @@ internal sealed record DemoLaunchOptions(bool Enabled = false, ProtocolKind Prot
                     "milky" => ProtocolKind.Milky,
                     "onebot11" or "v11" => ProtocolKind.OneBotV11,
                     "onebot12" or "v12" => ProtocolKind.OneBotV12,
-                    _ => throw new ArgumentException("--demo-protocol must be milky, onebot11, or onebot12."),
+                    "feishu" => ProtocolKind.Feishu,
+                    _ => throw new ArgumentException("Unknown --demo-protocol."),
                 };
             if (flag.StartsWith("--demo-interval=", StringComparison.Ordinal)
                 && (!double.TryParse(flag[16..], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out interval)
@@ -53,6 +54,7 @@ internal sealed record DemoLaunchOptions(bool Enabled = false, ProtocolKind Prot
             ProtocolKind.Milky => "milky",
             ProtocolKind.OneBotV11 => "onebot11",
             ProtocolKind.OneBotV12 => "onebot12",
+            ProtocolKind.Feishu => "feishu",
             _ => throw new ArgumentException("Unknown demo protocol."),
         };
         return ["--demo", $"--demo-protocol={protocol}", $"--demo-interval={IntervalSeconds.ToString("R", CultureInfo.InvariantCulture)}"];
