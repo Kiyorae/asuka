@@ -116,13 +116,13 @@ public sealed partial class AsukaStore
         using (var group = _connection.CreateCommand())
         {
             group.Transaction = transaction;
-            group.CommandText = "SELECT anonymous_enabled,whole_muted FROM groups WHERE id=$group;";
+            group.CommandText = "SELECT anonymous_enabled,whole_muted,whole_muted_until FROM groups WHERE id=$group;";
             Add(group, "$group", message.PeerId);
             using var reader = await group.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 throw new PlatformException(PlatformError.GroupNotFound, "The group does not exist");
             enabled = reader.GetBoolean(0);
-            wholeMuted = reader.GetBoolean(1);
+            wholeMuted = Group.IsWholeMuteActive(reader.GetBoolean(1), GetOptionalTimestamp(reader, 2));
         }
         using (var member = _connection.CreateCommand())
         {

@@ -21,6 +21,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     private readonly TextBlock _addHint = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _groupNameBox = new();
     private readonly ToggleSwitch _wholeMuteSwitch = new();
+    private readonly GroupMuteExpiryTimer _muteExpiryTimer;
     private readonly ToggleSwitch _anonymousSwitch = new();
     private readonly TextBox _cardBox = new() { PlaceholderText = "Selected member card" };
     private readonly TextBox _titleBox = new() { PlaceholderText = "Selected member title" };
@@ -50,6 +51,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     {
         _environment = environment;
         _group = group;
+        _muteExpiryTimer = new GroupMuteExpiryTimer(SyncGroupSwitches);
         _operator = @operator;
         _capabilities = ProtocolCapabilities.For(environment.Preferences.Protocol);
         _chat = chat;
@@ -321,6 +323,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     private void SyncGroupSwitches()
     {
         if (_closed) return;
+        _muteExpiryTimer.Schedule(_group);
         _syncingControls = true;
         try
         {
@@ -377,6 +380,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        _muteExpiryTimer.Stop();
         _environment.PropertyChanged -= Context_PropertyChanged;
         _environment.PreferencesChanged -= Context_Changed;
         _environment.SelectedChatChanged -= Context_Changed;

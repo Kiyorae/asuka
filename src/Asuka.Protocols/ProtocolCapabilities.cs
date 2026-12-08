@@ -10,8 +10,15 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
     // Event simulation is available even when the protocol has no corresponding bot action.
     public bool GroupNudgeEvents => Protocol is ProtocolKind.Milky or ProtocolKind.OneBotV11;
     public bool Nudges => GroupNudgeEvents;
-    public bool Requests => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
-    public bool MemberModeration => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
+    public bool Requests => SupportsRequest(RequestKind.GroupJoin);
+    public bool SupportsRequest(RequestKind kind) => kind switch
+    {
+        RequestKind.GroupJoin => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky or ProtocolKind.QqOfficial,
+        RequestKind.Friend or RequestKind.GroupInvite => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky,
+        RequestKind.GroupInvitedJoin => Protocol == ProtocolKind.Milky,
+        _ => false,
+    };
+    public bool MemberModeration => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky or ProtocolKind.QqOfficial;
     public bool MemberProfiles => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
     public bool Faces => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
     public bool ForwardedMessages => Faces;
@@ -59,7 +66,7 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
     public static ProtocolCapabilities For(ProtocolKind protocol) => protocol switch
     {
         ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12 or ProtocolKind.Milky
-            or ProtocolKind.Discord or ProtocolKind.Feishu => new(protocol),
+            or ProtocolKind.QqOfficial or ProtocolKind.Discord or ProtocolKind.Feishu => new(protocol),
         _ => throw new ArgumentOutOfRangeException(nameof(protocol)),
     };
 }

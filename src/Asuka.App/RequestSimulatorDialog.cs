@@ -87,8 +87,7 @@ public sealed class RequestSimulatorDialog : ContentDialog, IDisposable
             AddKind(RequestKind.Friend, "Friend request");
             AddKind(RequestKind.GroupJoin, "Join group request");
             AddKind(RequestKind.GroupInvite, "Invite bot to group");
-            if (_protocol == ProtocolKind.Milky)
-                AddKind(RequestKind.GroupInvitedJoin, "Invite another persona to group");
+            AddKind(RequestKind.GroupInvitedJoin, "Invite another persona to group");
             _kind.SelectedIndex = 0;
         }
         AutomationProperties.SetName(_status, "Request creation status");
@@ -122,7 +121,11 @@ public sealed class RequestSimulatorDialog : ContentDialog, IDisposable
     private bool ContextMatches => _selfId is not null && _environment.BotPersona?.Id == _selfId
         && _environment.Preferences.Protocol == _protocol && _environment.Capabilities.Requests;
 
-    private void AddKind(RequestKind kind, string label) => _kind.Items.Add(new ComboBoxItem { Content = label, Tag = kind });
+    private void AddKind(RequestKind kind, string label)
+    {
+        if (ProtocolCapabilities.For(_protocol).SupportsRequest(kind))
+            _kind.Items.Add(new ComboBoxItem { Content = label, Tag = kind });
+    }
 
     private void StoreChanged(object? sender, StoreChangedEventArgs args)
     {

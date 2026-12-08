@@ -25,8 +25,8 @@ public sealed partial class AsukaStore
                 {
                     groupCommand.Transaction = transaction;
                     groupCommand.CommandText = """
-                        INSERT INTO groups(id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled)
-                        VALUES($id, $name, $avatar, $intro, $level, $max_count, $whole_muted, $created_at, $anonymous_enabled);
+                        INSERT INTO groups(id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled, whole_muted_until)
+                        VALUES($id, $name, $avatar, $intro, $level, $max_count, $whole_muted, $created_at, $anonymous_enabled, $whole_muted_until);
                         """;
                     Add(groupCommand, "$id", group.Id);
                     Add(groupCommand, "$name", group.Name);
@@ -34,7 +34,8 @@ public sealed partial class AsukaStore
                     Add(groupCommand, "$intro", group.Intro);
                     Add(groupCommand, "$level", group.Level);
                     Add(groupCommand, "$max_count", group.MaxMemberCount);
-                    Add(groupCommand, "$whole_muted", group.WholeMuted);
+                    Add(groupCommand, "$whole_muted", group.WholeMuteEnabled);
+                    Add(groupCommand, "$whole_muted_until", ToTimestamp(group.WholeMutedUntil));
                     Add(groupCommand, "$anonymous_enabled", group.AnonymousEnabled);
                     Add(groupCommand, "$created_at", ToTimestamp(group.CreatedAt));
                     _ = await groupCommand.ExecuteNonQueryAsync(token).ConfigureAwait(false);
@@ -138,13 +139,13 @@ public sealed partial class AsukaStore
             {
                 using var command = _connection.CreateCommand();
                 command.CommandText = """
-                    INSERT INTO groups(id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled)
-                    VALUES($id, $name, $avatar, $intro, $level, $max_count, $whole_muted, $created_at, $anonymous_enabled)
+                    INSERT INTO groups(id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled, whole_muted_until)
+                    VALUES($id, $name, $avatar, $intro, $level, $max_count, $whole_muted, $created_at, $anonymous_enabled, $whole_muted_until)
                     ON CONFLICT(id) DO UPDATE SET
                         name=excluded.name, avatar=excluded.avatar, intro=excluded.intro,
                         level=excluded.level, max_member_count=excluded.max_member_count,
                         whole_muted=excluded.whole_muted, created_at=excluded.created_at,
-                        anonymous_enabled=excluded.anonymous_enabled;
+                        anonymous_enabled=excluded.anonymous_enabled, whole_muted_until=excluded.whole_muted_until;
                     """;
                 Add(command, "$id", group.Id);
                 Add(command, "$name", group.Name);
@@ -152,7 +153,8 @@ public sealed partial class AsukaStore
                 Add(command, "$intro", group.Intro);
                 Add(command, "$level", group.Level);
                 Add(command, "$max_count", group.MaxMemberCount);
-                Add(command, "$whole_muted", group.WholeMuted);
+                Add(command, "$whole_muted", group.WholeMuteEnabled);
+                Add(command, "$whole_muted_until", ToTimestamp(group.WholeMutedUntil));
                 Add(command, "$anonymous_enabled", group.AnonymousEnabled);
                 Add(command, "$created_at", ToTimestamp(group.CreatedAt));
                 _ = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
@@ -160,13 +162,33 @@ public sealed partial class AsukaStore
             StoreChangeKind.Groups | StoreChangeKind.Conversations | StoreChangeKind.Friendships,
             cancellationToken);
 
+    internal Task<IReadOnlyList<string>> SetWholeMuteAsync(string groupId, string actorId, bool enabled, DateTimeOffset? until,
+        IReadOnlyCollection<string> botIds, CancellationToken cancellationToken) =>
+        WriteAsync(async token =>
+        {
+            using var transaction = _connection.BeginTransaction(deferred: false);
+            if (!await ExistsAsync("groups", groupId, token, transaction).ConfigureAwait(false))
+                throw new PlatformException(PlatformError.GroupNotFound, "Group not found.") { GroupId = groupId };
+            await ModeratorRoleAsync(groupId, actorId, transaction, token).ConfigureAwait(false);
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE groups SET whole_muted=$enabled, whole_muted_until=$until WHERE id=$group;";
+            Add(command, "$enabled", enabled);
+            Add(command, "$until", ToTimestamp(until));
+            Add(command, "$group", groupId);
+            await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            var recipients = await ReadGroupBotRecipientsAsync(groupId, botIds, transaction, token).ConfigureAwait(false);
+            await transaction.CommitAsync(token).ConfigureAwait(false);
+            return recipients;
+        }, StoreChangeKind.Groups, cancellationToken);
+
     public Task<Group?> GetGroupAsync(string id, CancellationToken cancellationToken = default) =>
         WithGateAsync(
             async token =>
             {
                 using var command = _connection.CreateCommand();
                 command.CommandText = """
-                    SELECT id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled
+                    SELECT id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled, whole_muted_until
                     FROM groups WHERE id=$id LIMIT 1;
                     """;
                 Add(command, "$id", id);
@@ -181,7 +203,7 @@ public sealed partial class AsukaStore
             {
                 using var command = _connection.CreateCommand();
                 command.CommandText = """
-                    SELECT id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled
+                    SELECT id, name, avatar, intro, level, max_member_count, whole_muted, created_at, anonymous_enabled, whole_muted_until
                     FROM groups ORDER BY created_at, id;
                     """;
                 using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
@@ -235,7 +257,9 @@ public sealed partial class AsukaStore
                 command.CommandText = """
                     INSERT INTO group_members(
                         group_id, user_id, card, role, title, joined_at, last_sent_at, muted_until)
-                    VALUES($group_id, $user_id, $card, $role, $title, $joined_at, $last_sent_at, $muted_until)
+                    SELECT $group_id, $user_id, $card, $role, $title, $joined_at, $last_sent_at, $muted_until
+                    WHERE EXISTS(SELECT 1 FROM group_members WHERE group_id=$group_id AND user_id=$user_id)
+                       OR NOT EXISTS(SELECT 1 FROM group_member_blacklist WHERE group_id=$group_id AND user_id=$user_id)
                     ON CONFLICT(group_id, user_id) DO UPDATE SET
                         card=excluded.card, role=excluded.role, title=excluded.title,
                         joined_at=excluded.joined_at, last_sent_at=excluded.last_sent_at,
@@ -249,7 +273,8 @@ public sealed partial class AsukaStore
                 Add(command, "$joined_at", ToTimestamp(member.JoinedAt));
                 Add(command, "$last_sent_at", ToTimestamp(member.LastSentAt));
                 Add(command, "$muted_until", ToTimestamp(member.MutedUntil));
-                _ = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                if (await command.ExecuteNonQueryAsync(token).ConfigureAwait(false) == 0)
+                    throw AdmissionDenied();
             },
             StoreChangeKind.Members,
             cancellationToken);
@@ -304,7 +329,7 @@ public sealed partial class AsukaStore
             {
                 using var command = _connection.CreateCommand();
                 command.CommandText = """
-                    SELECT g.id, g.name, g.avatar, g.intro, g.level, g.max_member_count, g.whole_muted, g.created_at, g.anonymous_enabled
+                    SELECT g.id, g.name, g.avatar, g.intro, g.level, g.max_member_count, g.whole_muted, g.created_at, g.anonymous_enabled, g.whole_muted_until
                     FROM groups g
                     INNER JOIN group_members m ON m.group_id=g.id
                     WHERE m.user_id=$user_id
@@ -503,7 +528,8 @@ public sealed partial class AsukaStore
         maxMemberCount: reader.GetInt32(5),
         wholeMuted: reader.GetBoolean(6),
         createdAt: FromTimestamp(reader.GetInt64(7)),
-        anonymousEnabled: reader.GetBoolean(8));
+        anonymousEnabled: reader.GetBoolean(8))
+    { WholeMutedUntil = GetOptionalTimestamp(reader, 9) };
 
     private static GroupMember ReadMember(SqliteDataReader reader) => new(
         groupId: reader.GetString(0),

@@ -31,7 +31,7 @@ public sealed class StoreChangedEventArgs(StoreChangeKind changes) : EventArgs
 
 public sealed partial class AsukaStore : IDisposable, IAsyncDisposable
 {
-    internal const int CurrentSchemaVersion = 12;
+    internal const int CurrentSchemaVersion = 13;
     private static readonly JsonSerializerOptions PersistenceJsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -201,6 +201,7 @@ public sealed partial class AsukaStore : IDisposable, IAsyncDisposable
         if (version < 10) ApplyVersion10();
         if (version < 11) ApplyVersion11();
         if (version < 12) ApplyVersion12();
+        if (version < 13) ApplyVersion13();
     }
 
     private void ApplyVersion1()
