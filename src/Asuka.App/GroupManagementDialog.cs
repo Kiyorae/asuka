@@ -11,19 +11,21 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     private readonly AppEnvironment _environment;
     private readonly User _operator;
     private readonly ProtocolCapabilities _capabilities;
-    private readonly string? _contextBotId;
-    private readonly Chat? _contextSelectedChat;
-    private readonly CancellationTokenSource _anonymousLifetime = new();
-    private readonly CancellationToken _anonymousCancellationToken;
+    private readonly Chat _chat;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _token;
     private readonly ListView _rosterList = new() { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 260 };
     private readonly ComboBox _candidateBox = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox _newPersonaName = new() { Header = "New persona name" };
+    private readonly Button _createPersona = new() { Content = "Create persona", VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly TextBlock _addHint = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _groupNameBox = new();
     private readonly ToggleSwitch _wholeMuteSwitch = new();
     private readonly ToggleSwitch _anonymousSwitch = new();
     private readonly TextBox _cardBox = new() { PlaceholderText = "Selected member card" };
     private readonly TextBox _titleBox = new() { PlaceholderText = "Selected member title" };
     private readonly InfoBar _status = new() { IsClosable = true };
-    private readonly TextBlock _actingAs = new();
+    private readonly TextBlock _actingAs = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _renameButton = new() { Content = "Rename", VerticalAlignment = VerticalAlignment.Bottom };
     private readonly Button _applyIdentityButton = new() { Content = "Apply profile", VerticalAlignment = VerticalAlignment.Bottom };
     private readonly Button _toggleAdminButton = new() { Content = "Make admin" };
@@ -31,33 +33,37 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     private readonly Button _unmuteButton = new() { Content = "Unmute" };
     private readonly Button _removeButton = new() { Content = "Remove" };
     private readonly Button _nudgeButton = new() { Content = "Nudge" };
-    private readonly Button _addButton = new() { Content = "Simulate join", VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly Button _addButton = new() { Content = "Add member", VerticalAlignment = VerticalAlignment.Bottom };
     private Group _group;
-    private GroupMember? _actor;
+    private GroupManagementRoster? _roster;
+    private string? _selectMemberId;
+    private string? _selectCandidateId;
     private bool _busy;
+    private bool _refreshing;
+    private bool _refreshNeeded;
     private bool _syncingControls;
     private bool _closed;
 
-    private GroupManagementPolicy Policy => new(_capabilities, _actor, (_rosterList.SelectedItem as MemberItem)?.Member);
+    private GroupManagementPolicy Policy => new(_capabilities, _roster?.Actor, (_rosterList.SelectedItem as MemberItem)?.Member);
 
-    public GroupManagementDialog(AppEnvironment environment, Group group, User @operator)
+    public GroupManagementDialog(AppEnvironment environment, Chat chat, Group group, User @operator)
     {
         _environment = environment;
         _group = group;
         _operator = @operator;
         _capabilities = ProtocolCapabilities.For(environment.Preferences.Protocol);
-        _contextBotId = environment.BotPersona?.Id;
-        _contextSelectedChat = environment.SelectedChat;
-        _anonymousCancellationToken = _anonymousLifetime.Token;
+        _chat = chat;
+        _token = _lifetime.Token;
         Title = $"Members · {group.Name}";
         CloseButtonText = "Done";
         DefaultButton = ContentDialogButton.Close;
-        MinWidth = 680;
+        Resources["ContentDialogMaxWidth"] = 740d;
         Content = BuildContent();
         Opened += Dialog_Opened;
         Closed += Dialog_Closed;
         _rosterList.SelectionChanged += RosterList_SelectionChanged;
         _candidateBox.SelectionChanged += (_, _) => UpdateActionState();
+        _newPersonaName.TextChanged += (_, _) => UpdateActionState();
         _groupNameBox.TextChanged += (_, _) => UpdateActionState();
         _cardBox.TextChanged += (_, _) => UpdateActionState();
         _titleBox.TextChanged += (_, _) => UpdateActionState();
@@ -66,7 +72,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
 
     private ScrollViewer BuildContent()
     {
-        var root = new StackPanel { Spacing = 12, Width = 650 };
+        var root = new StackPanel { Spacing = 12 };
         _status.IsOpen = false;
         root.Children.Add(_status);
 
@@ -159,13 +165,22 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         var addGrid = new Grid { ColumnSpacing = 8 };
         addGrid.ColumnDefinitions.Add(new ColumnDefinition());
         addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _candidateBox.Header = "Simulate a member joining";
+        _candidateBox.Header = "Add an existing persona";
         _candidateBox.DisplayMemberPath = nameof(PersonaItem.Description);
         addGrid.Children.Add(_candidateBox);
         _addButton.Click += AddButton_Click;
         Grid.SetColumn(_addButton, 1);
         addGrid.Children.Add(_addButton);
         root.Children.Add(addGrid);
+        var createGrid = new Grid { ColumnSpacing = 8 };
+        createGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        createGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        createGrid.Children.Add(_newPersonaName);
+        Grid.SetColumn(_createPersona, 1);
+        _createPersona.Click += CreatePersona_Click;
+        createGrid.Children.Add(_createPersona);
+        root.Children.Add(createGrid);
+        root.Children.Add(_addHint);
 
         return new ScrollViewer
         {
@@ -184,27 +199,69 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
 
     private async Task RefreshAsync()
     {
+        if (_token.IsCancellationRequested) return;
+        _refreshNeeded = true;
+        if (_busy || _refreshing) return;
+        _refreshing = true;
         try
         {
-            var selectedId = (_rosterList.SelectedItem as MemberItem)?.Member.UserId;
-            var roster = await _environment.GetRosterAsync(_group.Id);
-            _group = await _environment.Store.GetGroupAsync(_group.Id) ?? _group;
-            _actor = roster.FirstOrDefault(item => item.Member.UserId == _operator.Id)?.Member;
-            var memberIds = roster.Select(item => item.Member.UserId).ToHashSet(StringComparer.Ordinal);
-            var members = roster.Select(item => new MemberItem(item)).ToList();
-            _rosterList.ItemsSource = members;
-            _rosterList.SelectedItem = members.FirstOrDefault(item => item.Member.UserId == selectedId);
-            _candidateBox.ItemsSource = _environment.Personas.Where(persona => !memberIds.Contains(persona.Id)).ToList();
-            _candidateBox.SelectedIndex = _candidateBox.Items.Count > 0 ? 0 : -1;
-            _groupNameBox.Text = _group.Name;
-            Title = $"Members · {_group.Name}";
-            SyncGroupSwitches();
-            _status.IsOpen = false;
             UpdateActionState();
+            do
+            {
+                _refreshNeeded = false;
+                var roster = await GroupManagementRoster.LoadAsync(_environment.Store, _group.Id, _operator.Id, _token);
+                _token.ThrowIfCancellationRequested();
+                ApplyRoster(roster);
+            } while (_refreshNeeded);
         }
+        catch (OperationCanceledException) when (_token.IsCancellationRequested) { }
         catch (Exception exception)
         {
+            _roster = null;
+            _rosterList.ItemsSource = null;
+            _candidateBox.ItemsSource = null;
             ShowError(exception);
+        }
+        finally
+        {
+            _refreshing = false;
+            UpdateActionState();
+        }
+    }
+
+    private void ApplyRoster(GroupManagementRoster roster)
+    {
+        var previous = _roster;
+        _roster = roster;
+        if (previous?.Group.Name != roster.Group.Name || !Policy.CanRename)
+            _groupNameBox.Text = roster.Group.Name;
+        _group = roster.Group;
+        Title = $"Members · {_group.Name}";
+        SyncGroupSwitches();
+
+        if (_selectMemberId is not null || previous is null || !previous.Members.SequenceEqual(roster.Members))
+        {
+            var oldTarget = Policy.Target;
+            var card = _cardBox.Text;
+            var title = _titleBox.Text;
+            var selectedId = _selectMemberId ?? oldTarget?.UserId;
+            var members = roster.Members.Select(item => new MemberItem(item)).ToList();
+            _rosterList.ItemsSource = members;
+            _rosterList.SelectedItem = members.FirstOrDefault(item => item.Member.UserId == selectedId);
+            if (oldTarget is not null && Policy.Target is { } target && target.UserId == oldTarget.UserId)
+            {
+                if (Policy.CanEditCard && target.Card == oldTarget.Card) _cardBox.Text = card;
+                if (Policy.CanEditTitle && target.Title == oldTarget.Title) _titleBox.Text = title;
+            }
+            _selectMemberId = null;
+        }
+        if (_selectCandidateId is not null || previous is null || !previous.Candidates.SequenceEqual(roster.Candidates))
+        {
+            var candidateId = _selectCandidateId ?? (_candidateBox.SelectedItem as PersonaItem)?.Id;
+            var candidates = roster.Candidates.Select(user => new PersonaItem(user)).ToList();
+            _candidateBox.ItemsSource = candidates;
+            _candidateBox.SelectedItem = candidates.FirstOrDefault(item => item.Id == candidateId) ?? candidates.FirstOrDefault();
+            _selectCandidateId = null;
         }
     }
 
@@ -218,29 +275,36 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
 
     private void UpdateActionState()
     {
+        if (_closed) return;
         var policy = Policy;
         var selected = policy.Target;
-        _actingAs.Text = $"Acting as {_operator.DisplayName} · {_actor?.Role.ToString() ?? "Not a member"}";
-        _rosterList.IsEnabled = !_busy;
-        _candidateBox.IsEnabled = !_busy;
-        _addButton.IsEnabled = !_busy && _actor is not null && _candidateBox.SelectedItem is PersonaItem;
-        _groupNameBox.IsEnabled = !_busy && policy.CanRename;
-        _renameButton.IsEnabled = !_busy && policy.CanRename
+        var ready = !_busy && !_refreshing && !_token.IsCancellationRequested && _roster is not null;
+        _actingAs.Text = $"Acting as {_operator.DisplayName} · {_operator.Id}" + (_roster is null ? "" :
+            policy.Actor is { } actor ? $" · {actor.Role}" : " · View only. Choose a group member as the sending identity in Account & bot.");
+        _rosterList.IsEnabled = ready;
+        var canAdd = ready && _roster!.CanAddMember;
+        _candidateBox.IsEnabled = canAdd && _candidateBox.Items.Count > 0;
+        _addButton.IsEnabled = canAdd && _candidateBox.SelectedItem is PersonaItem;
+        _newPersonaName.IsEnabled = canAdd;
+        _createPersona.IsEnabled = canAdd && !string.IsNullOrWhiteSpace(_newPersonaName.Text);
+        _addHint.Text = _roster is null ? "" : !_roster.HasRoom ? $"Member limit reached ({_group.MaxMemberCount})."
+            : _roster.CanAddMember && _roster.Candidates.Count == 0 ? "All personas are members. Create a persona here to add another member." : "";
+        _addHint.Visibility = _addHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _groupNameBox.IsEnabled = ready && policy.CanRename;
+        _renameButton.IsEnabled = ready && policy.CanRename
             && !string.IsNullOrWhiteSpace(_groupNameBox.Text) && _groupNameBox.Text.Trim() != _group.Name;
-        _wholeMuteSwitch.IsEnabled = !_busy && policy.CanSetWholeMute;
-        _anonymousSwitch.IsEnabled = !_busy && !_anonymousCancellationToken.IsCancellationRequested
-            && HasCurrentAnonymousContext() && policy.CanSetAnonymous;
-        _cardBox.IsEnabled = !_busy && policy.CanEditCard;
-        _titleBox.IsEnabled = !_busy && policy.CanEditTitle;
-        _applyIdentityButton.IsEnabled = !_busy && policy.GetProfileChanges(_cardBox.Text, _titleBox.Text).HasChanges;
-        _toggleAdminButton.IsEnabled = !_busy && policy.CanManageAdmin;
+        _wholeMuteSwitch.IsEnabled = ready && policy.CanSetWholeMute;
+        _anonymousSwitch.IsEnabled = ready && policy.CanSetAnonymous;
+        _cardBox.IsEnabled = ready && policy.CanEditCard;
+        _titleBox.IsEnabled = ready && policy.CanEditTitle;
+        _applyIdentityButton.IsEnabled = ready && policy.GetProfileChanges(_cardBox.Text, _titleBox.Text).HasChanges;
+        _toggleAdminButton.IsEnabled = ready && policy.CanManageAdmin;
         _toggleAdminButton.Content = selected?.Role == GroupRole.Admin ? "Remove admin" : "Make admin";
-        _muteButton.IsEnabled = !_busy && policy.CanMute;
-        _unmuteButton.IsEnabled = !_busy && policy.CanMute && selected?.MutedUntil > DateTimeOffset.UtcNow;
-        _removeButton.IsEnabled = !_busy && policy.CanRemove;
-        _removeButton.Visibility = _capabilities.MemberModeration || policy.IsSelf ? Visibility.Visible : Visibility.Collapsed;
+        _muteButton.IsEnabled = ready && policy.CanMute;
+        _unmuteButton.IsEnabled = ready && policy.CanMute && selected?.MutedUntil > DateTimeOffset.UtcNow;
+        _removeButton.IsEnabled = ready && policy.CanRemove;
         _removeButton.Content = policy.IsSelf ? "Leave group" : "Remove";
-        _nudgeButton.IsEnabled = !_busy && policy.CanNudge;
+        _nudgeButton.IsEnabled = ready && policy.CanNudge;
 
         ToolTipService.SetToolTip(_groupNameBox, "Group administrators and the owner can rename the group.");
         ToolTipService.SetToolTip(_wholeMuteSwitch, "Group administrators and the owner can mute all members.");
@@ -250,11 +314,13 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         ToolTipService.SetToolTip(_toggleAdminButton, "Only the group owner can manage administrators.");
         ToolTipService.SetToolTip(_muteButton, "Administrators can mute members with a lower role.");
         ToolTipService.SetToolTip(_unmuteButton, "Unmute a muted member with a lower role.");
-        ToolTipService.SetToolTip(_removeButton, "Leave the group, or remove a member with a lower role.");
+        ToolTipService.SetToolTip(_removeButton, policy.IsSelf && selected?.Role == GroupRole.Owner
+            ? "The owner can disband the group from People & groups." : "Leave the group, or remove a member with a lower role.");
     }
 
     private void SyncGroupSwitches()
     {
+        if (_closed) return;
         _syncingControls = true;
         try
         {
@@ -275,13 +341,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         }
 
         var name = _groupNameBox.Text.Trim();
-        await RunAsync(async () =>
-        {
-            await _environment.Platform.SetGroupNameAsync(_group.Id, _operator.Id, name);
-            _group = _group with { Name = name };
-            _groupNameBox.Text = name;
-            Title = $"Members · {_group.Name}";
-        });
+        await RunAsync(() => _environment.Platform.SetGroupNameAsync(_group.Id, _operator.Id, name, _token));
     }
 
     private async void WholeMuteSwitch_Toggled(object sender, RoutedEventArgs e)
@@ -298,20 +358,16 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         }
 
         var muted = _wholeMuteSwitch.IsOn;
-        await RunAsync(async () =>
-        {
-            await _environment.Platform.SetWholeMuteAsync(_group.Id, _operator.Id, muted);
-            _group = _group with { WholeMuted = muted };
-        });
-        SyncGroupSwitches();
+        await RunAsync(() => _environment.Platform.SetWholeMuteAsync(_group.Id, _operator.Id, muted, _token));
     }
 
     private async void Dialog_Opened(ContentDialog sender, ContentDialogOpenedEventArgs args)
     {
-        _environment.PropertyChanged += AnonymousContext_PropertyChanged;
-        _environment.PreferencesChanged += AnonymousContext_Changed;
-        _environment.SelectedChatChanged += AnonymousContext_Changed;
-        InvalidateAnonymousContextIfChanged();
+        _environment.PropertyChanged += Context_PropertyChanged;
+        _environment.PreferencesChanged += Context_Changed;
+        _environment.SelectedChatChanged += Context_Changed;
+        _environment.Store.Changed += Store_Changed;
+        InvalidateContextIfChanged();
         await RefreshAsync();
     }
 
@@ -321,68 +377,60 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
     {
         if (_closed) return;
         _closed = true;
-        _environment.PropertyChanged -= AnonymousContext_PropertyChanged;
-        _environment.PreferencesChanged -= AnonymousContext_Changed;
-        _environment.SelectedChatChanged -= AnonymousContext_Changed;
-        _anonymousLifetime.Cancel();
-        _anonymousLifetime.Dispose();
+        _environment.PropertyChanged -= Context_PropertyChanged;
+        _environment.PreferencesChanged -= Context_Changed;
+        _environment.SelectedChatChanged -= Context_Changed;
+        _environment.Store.Changed -= Store_Changed;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         GC.SuppressFinalize(this);
     }
 
-    private bool HasCurrentAnonymousContext() => !_closed && _contextBotId is not null
-        && _environment.BotPersona?.Id == _contextBotId
-        && _environment.CurrentPersona?.Id == _operator.Id
-        && _environment.Preferences.Protocol == _capabilities.Protocol
-        && _environment.SelectedChat == _contextSelectedChat;
-
-    private void AnonymousContext_PropertyChanged(object? sender, PropertyChangedEventArgs args) =>
-        InvalidateAnonymousContextIfChanged();
-
-    private void AnonymousContext_Changed(object? sender, EventArgs args) => InvalidateAnonymousContextIfChanged();
-
-    private void InvalidateAnonymousContextIfChanged()
+    private void Store_Changed(object? sender, StoreChangedEventArgs args)
     {
-        if (_closed || _anonymousCancellationToken.IsCancellationRequested || HasCurrentAnonymousContext()) return;
-        _anonymousLifetime.Cancel();
-        UpdateActionState();
-        if (_capabilities.AnonymousMessages)
-            ShowMessage("The conversation, sending identity or protocol changed. Reopen group members to change anonymous sending.", InfoBarSeverity.Warning);
+        if ((args.Changes & (StoreChangeKind.Users | StoreChangeKind.Members | StoreChangeKind.Groups)) != 0)
+            DispatcherQueue.TryEnqueue(async () => await RefreshAsync());
     }
 
-    private void EnsureCurrentAnonymousContext()
+    private void Context_PropertyChanged(object? sender, PropertyChangedEventArgs args) => InvalidateContextIfChanged();
+    private void Context_Changed(object? sender, EventArgs args) => InvalidateContextIfChanged();
+
+    private void InvalidateContextIfChanged()
     {
-        _anonymousCancellationToken.ThrowIfCancellationRequested();
-        if (!HasCurrentAnonymousContext() || !_environment.Capabilities.AnonymousMessages)
-            throw new InvalidOperationException("The conversation, sending identity or protocol changed. Reopen group members.");
+        if (_token.IsCancellationRequested || (_environment.SelectedChat == _chat && _environment.BotPersona?.Id == _chat.SelfId
+            && _environment.CurrentPersona?.Id == _operator.Id && _environment.Preferences.Protocol == _capabilities.Protocol)) return;
+        _lifetime.Cancel();
+        UpdateActionState();
+        ShowMessage("The conversation, sending identity or protocol changed. Reopen group members.", InfoBarSeverity.Warning);
     }
 
     private async void AnonymousSwitch_Toggled(object sender, RoutedEventArgs args)
     {
         if (_syncingControls) return;
-        if (_busy || _anonymousCancellationToken.IsCancellationRequested || !HasCurrentAnonymousContext() || !Policy.CanSetAnonymous)
+        if (_busy || _refreshing || _token.IsCancellationRequested || !Policy.CanSetAnonymous)
         {
             SyncGroupSwitches();
             return;
         }
 
         var enabled = _anonymousSwitch.IsOn;
+        await RunAsync(() => _environment.Platform.SetGroupAnonymousAsync(_group.Id, _operator.Id, enabled, _token));
+    }
+
+    private async void CreatePersona_Click(object sender, RoutedEventArgs e)
+    {
+        if (_roster?.CanAddMember != true || string.IsNullOrWhiteSpace(_newPersonaName.Text)) return;
         await RunAsync(async () =>
         {
-            EnsureCurrentAnonymousContext();
-            _actor = await _environment.Store.GetMemberAsync(_group.Id, _operator.Id, _anonymousCancellationToken);
-            EnsureCurrentAnonymousContext();
-            if (!Policy.CanSetAnonymous)
-                throw new InvalidOperationException("Only group administrators and the owner can change anonymous sending.");
-            await _environment.Platform.SetGroupAnonymousAsync(_group.Id, _operator.Id, enabled, _anonymousCancellationToken);
-            EnsureCurrentAnonymousContext();
-            _group = _group with { AnonymousEnabled = enabled };
+            var persona = await _environment.CreatePersonaAsync(_newPersonaName.Text, "", "", makeCurrent: false, cancellationToken: _token);
+            _selectCandidateId = persona.Id;
+            _newPersonaName.Text = "";
         });
-        if (!_closed) SyncGroupSwitches();
     }
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_candidateBox.SelectedItem is not PersonaItem selected)
+        if (_roster?.CanAddMember != true || _candidateBox.SelectedItem is not PersonaItem selected)
         {
             ShowMessage("Choose a persona to add.", InfoBarSeverity.Warning);
             return;
@@ -394,8 +442,9 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
                 _group.Id,
                 selected.Id,
                 _operator.Id,
-                GroupMemberChangeReason.Administrative);
-            await RefreshAsync();
+                GroupMemberChangeReason.Administrative,
+                _token);
+            _selectMemberId = selected.Id;
         });
     }
 
@@ -406,15 +455,8 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
             return;
         }
 
-        await RunAsync(async () =>
-        {
-            await _environment.Platform.SetAdminAsync(
-                _group.Id,
-                selected.Member.UserId,
-                _operator.Id,
-                selected.Member.Role != GroupRole.Admin);
-            await RefreshAsync();
-        });
+        await RunAsync(() => _environment.Platform.SetAdminAsync(_group.Id, selected.Member.UserId, _operator.Id,
+            selected.Member.Role != GroupRole.Admin, _token));
     }
 
     private async void MuteButton_Click(object sender, RoutedEventArgs e)
@@ -424,15 +466,8 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
             return;
         }
 
-        await RunAsync(async () =>
-        {
-            await _environment.Platform.MuteMemberAsync(
-                _group.Id,
-                selected.Member.UserId,
-                _operator.Id,
-                TimeSpan.FromMinutes(10));
-            await RefreshAsync();
-        });
+        await RunAsync(() => _environment.Platform.MuteMemberAsync(_group.Id, selected.Member.UserId, _operator.Id,
+            TimeSpan.FromMinutes(10), _token));
     }
 
     private async void UnmuteButton_Click(object sender, RoutedEventArgs e)
@@ -442,15 +477,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
             return;
         }
 
-        await RunAsync(async () =>
-        {
-            await _environment.Platform.MuteMemberAsync(
-                _group.Id,
-                selected.Member.UserId,
-                _operator.Id,
-                TimeSpan.Zero);
-            await RefreshAsync();
-        });
+        await RunAsync(() => _environment.Platform.MuteMemberAsync(_group.Id, selected.Member.UserId, _operator.Id, TimeSpan.Zero, _token));
     }
 
     private async void RemoveButton_Click(object sender, RoutedEventArgs e)
@@ -460,17 +487,8 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
             return;
         }
 
-        await RunAsync(async () =>
-        {
-            await _environment.Platform.RemoveMemberAsync(
-                _group.Id,
-                selected.Member.UserId,
-                _operator.Id,
-                selected.Member.UserId == _operator.Id
-                    ? GroupMemberChangeReason.Voluntary
-                    : GroupMemberChangeReason.Administrative);
-            await RefreshAsync();
-        });
+        await RunAsync(() => _environment.Platform.RemoveMemberAsync(_group.Id, selected.Member.UserId, _operator.Id,
+            selected.Member.UserId == _operator.Id ? GroupMemberChangeReason.Voluntary : GroupMemberChangeReason.Administrative, _token));
     }
 
     private async void ApplyIdentityButton_Click(object sender, RoutedEventArgs e)
@@ -490,13 +508,12 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         {
             if (changes.Card is { } card)
             {
-                await _environment.Platform.SetMemberCardAsync(_group.Id, selected.Member.UserId, _operator.Id, card);
+                await _environment.Platform.SetMemberCardAsync(_group.Id, selected.Member.UserId, _operator.Id, card, _token);
             }
             if (changes.Title is { } title)
             {
-                await _environment.Platform.SetMemberTitleAsync(_group.Id, selected.Member.UserId, _operator.Id, title);
+                await _environment.Platform.SetMemberTitleAsync(_group.Id, selected.Member.UserId, _operator.Id, title, _token);
             }
-            await RefreshAsync();
         });
     }
 
@@ -509,13 +526,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
 
         await RunAsync(async () =>
         {
-            if (_contextBotId is null || _environment.BotPersona?.Id != _contextBotId
-                || _environment.CurrentPersona?.Id != _operator.Id
-                || _environment.Preferences.Protocol != _capabilities.Protocol
-                || _environment.SelectedChat != _contextSelectedChat
-                || !_environment.Capabilities.SupportsNudges(ChatScene.Group))
-                throw new InvalidOperationException("The conversation, sending identity or protocol changed. Reopen group members.");
-            await _environment.NudgeAsync(new Chat(ChatScene.Group, _group.Id, _contextBotId), selected.Member.UserId);
+            await _environment.NudgeAsync(_chat, selected.Member.UserId, _token);
             ShowMessage($"Nudged {selected.User.DisplayName}.", InfoBarSeverity.Success);
         });
     }
@@ -533,7 +544,8 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
 
     private async Task RunAsync(Func<Task> action)
     {
-        if (_busy)
+        InvalidateContextIfChanged();
+        if (_busy || _refreshing || _token.IsCancellationRequested || _roster is null)
         {
             return;
         }
@@ -545,7 +557,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
             _status.IsOpen = false;
             await action();
         }
-        catch (OperationCanceledException) when (_anonymousCancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (_token.IsCancellationRequested)
         {
         }
         catch (Exception exception)
@@ -556,7 +568,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         finally
         {
             _busy = false;
-            UpdateActionState();
+            await RefreshAsync();
         }
     }
 
@@ -564,6 +576,7 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
 
     private void ShowMessage(string message, InfoBarSeverity severity)
     {
+        if (_closed) return;
         _status.Title = severity == InfoBarSeverity.Error ? "Group action failed" : "Group members";
         _status.Message = message;
         _status.Severity = severity;

@@ -560,7 +560,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void ManageGroup_Click(object sender, RoutedEventArgs e)
+    private async void ManageGroup_Click(object sender, RoutedEventArgs e) =>
+        await OpenGroupManagementAsync(_environment.SelectedChat);
+
+    private async Task OpenGroupManagementAsync(Chat? chat)
     {
         if (!TryEnterDialog())
         {
@@ -569,24 +572,23 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            var chat = _environment.SelectedChat;
             var persona = _environment.CurrentPersona;
-            if (chat?.Scene != ChatScene.Group
-                || persona is null
-                || !_environment.CurrentPersonaBelongsToSelectedGroup)
+            if (chat?.Scene != ChatScene.Group || persona is null || chat.SelfId != _environment.BotPersona?.Id)
             {
-                ShowErrorMessage("Only a member of this group can manage its roster and settings.");
+                ShowErrorMessage("Select a group and sending identity to view its members.");
                 return;
             }
 
             var group = await _environment.Store.GetGroupAsync(chat.PeerId);
+            if (_environment.SelectedChat != chat || _environment.CurrentPersona?.Id != persona.Id
+                || _environment.BotPersona?.Id != chat.SelfId) return;
             if (group is null)
             {
                 ShowErrorMessage("The selected group no longer exists.");
                 return;
             }
 
-            using var dialog = new GroupManagementDialog(_environment, group, persona)
+            using var dialog = new GroupManagementDialog(_environment, chat, group, persona)
             {
                 XamlRoot = RootGrid.XamlRoot,
             };
@@ -790,6 +792,9 @@ public sealed partial class MainWindow : Window
 
     private void UpdatePageHeader()
     {
+        GroupMembersButton.Visibility = _navigation.CurrentPage == "messages" && _environment.SelectedChat?.Scene == ChatScene.Group
+            ? Visibility.Visible : Visibility.Collapsed;
+        GroupMembersButton.IsEnabled = _environment.CurrentPersona is not null;
         switch (_navigation.CurrentPage)
         {
             case "people":
@@ -2296,16 +2301,15 @@ public sealed partial class MainWindow : Window
         flyout.Items.Add(open); flyout.Items.Add(copy);
         AddConversationActions(flyout, item);
         AddGroupHonorActions(flyout, item.Chat);
-        MenuFlyoutItem? manage = null;
         if (item.Chat.Scene == ChatScene.Group)
         {
-            manage = new MenuFlyoutItem { Text = "Manage group", Tag = item, IsEnabled = false };
+            var manage = new MenuFlyoutItem { Text = "Manage group", Tag = item };
             manage.Click += async (_, _) =>
             {
                 try
                 {
                     await SelectTargetAsync();
-                    ManageGroup_Click(manage, new RoutedEventArgs());
+                    await OpenGroupManagementAsync(item.Chat);
                 }
                 catch (Exception exception)
                 {
@@ -2344,12 +2348,10 @@ public sealed partial class MainWindow : Window
                     var membership = currentPersona is null
                         ? null
                         : await _environment.Store.GetMemberAsync(item.Chat.PeerId, currentPersona.Id);
-                    manage!.IsEnabled = membership is not null;
                     remove.IsEnabled = membership?.Role == GroupRole.Owner;
                 }
                 catch (Exception exception)
                 {
-                    manage!.IsEnabled = false;
                     remove.IsEnabled = false;
                     _environment.ReportError("Group permissions could not be loaded", exception);
                 }
@@ -2419,10 +2421,10 @@ public sealed partial class MainWindow : Window
         var conversation = CurrentConversation();
         var hasConversation = conversation is not null;
         CopyCurrentConversationIdMenuItem.IsEnabled = hasConversation;
-        ManageCurrentGroupMenuItem.Visibility = conversation?.Chat.Scene == ChatScene.Group
+        ManageCurrentGroupMenuItem.Visibility = _environment.SelectedChat?.Scene == ChatScene.Group
             ? Visibility.Visible
             : Visibility.Collapsed;
-        ManageCurrentGroupMenuItem.IsEnabled = _environment.CurrentPersonaBelongsToSelectedGroup;
+        ManageCurrentGroupMenuItem.IsEnabled = _environment.CurrentPersona is not null;
         ClearHistoryMenuItem.IsEnabled = hasConversation && _environment.Messages.Count > 0;
         RemoveCurrentConversationMenuItem.IsEnabled = CanRemoveConversation(conversation);
         RemoveCurrentConversationMenuItem.Text = conversation?.Chat.Scene == ChatScene.Group ? "Disband group" : "Remove friendship";
