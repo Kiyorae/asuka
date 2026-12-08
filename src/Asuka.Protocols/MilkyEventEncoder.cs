@@ -170,21 +170,22 @@ internal sealed class MilkyEventEncoder(
                     ["display_action_img_url"] = string.Empty,
                 });
                 break;
-            case MessageReactionEvent reaction when reaction.Reaction.Scene == ChatScene.Group:
+            case MessageReactionEvent { Reaction: { Scene: ChatScene.Group, ReactionType: "face" or "emoji" } change }:
                 {
                     var message = await store.GetMessageAsync(
-                        reaction.Reaction.MessageId,
+                        change.MessageId,
                         cancellationToken).ConfigureAwait(false);
-                    payload = message is null
+                    payload = message is not { Anonymous: null, Scene: ChatScene.Group }
+                        || message.SelfId != selfId || message.PeerId != change.PeerId
                         ? null
                         : Envelope(time, "group_message_reaction", new JsonObject
                         {
-                            ["group_id"] = Uin(reaction.Reaction.PeerId),
-                            ["user_id"] = Uin(reaction.Reaction.UserId),
+                            ["group_id"] = Uin(change.PeerId),
+                            ["user_id"] = Uin(change.UserId),
                             ["message_seq"] = message.Seq,
-                            ["face_id"] = reaction.Reaction.Reaction,
-                            ["reaction_type"] = reaction.Reaction.ReactionType,
-                            ["is_add"] = reaction.Reaction.Added,
+                            ["face_id"] = change.Reaction,
+                            ["reaction_type"] = change.ReactionType,
+                            ["is_add"] = change.Added,
                         });
                     break;
                 }

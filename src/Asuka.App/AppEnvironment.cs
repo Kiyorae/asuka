@@ -369,6 +369,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
                 HeartbeatIntervalMilliseconds = Preferences.HeartbeatIntervalMilliseconds,
             },
             ProtocolKind.Milky => new MilkyProtocol(BotPersona.Id, Platform, Media),
+            ProtocolKind.Discord => new DiscordBotProtocol(BotPersona.Id, Platform, settings),
             ProtocolKind.Feishu => new FeishuBotProtocol(BotPersona.Id, Platform, settings),
             _ => throw new InvalidOperationException("Unsupported protocol selection."),
         };
@@ -979,17 +980,21 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         var records = await Store.GetMessagesAsync(chat, 500, cancellationToken);
         var users = await Store.GetAllUsersAsync(cancellationToken);
         var userMap = users.ToDictionary(user => user.Id, StringComparer.Ordinal);
-        var reactions = (await Store.GetChatReactionsAsync(chat, cancellationToken)).ToLookup(item => item.MessageId);
+        var capabilities = Capabilities;
+        IReadOnlyList<MessageReactionState> storedReactions = capabilities.SupportsReactions(chat.Scene)
+            ? await Store.GetChatReactionsAsync(chat, cancellationToken) : [];
+        var reactions = storedReactions.Where(item => capabilities.SupportsReactions(chat.Scene, item.ReactionType))
+            .ToLookup(item => item.MessageId);
         var essenceIds = Capabilities.GroupContent ? await Store.GetChatEssenceMessageIdsAsync(chat, cancellationToken)
             : new HashSet<string>(StringComparer.Ordinal);
         var viewItems = records.Select(message => new MessageItem(
             message,
             userMap.GetValueOrDefault(message.SenderId),
             message.SenderId == persona.Id)
-        { Reactions = reactions[message.Id].ToArray(), IsEssence = essenceIds.Contains(message.Id) }).ToArray();
+        { Reactions = message.Anonymous is null ? reactions[message.Id].ToArray() : [], IsEssence = essenceIds.Contains(message.Id) }).ToArray();
         await RunOnUiAsync(() =>
         {
-            if (SelectedChat == chat && CurrentPersona?.Id == persona.Id)
+            if (SelectedChat == chat && CurrentPersona?.Id == persona.Id && Preferences.Protocol == capabilities.Protocol)
             {
                 Replace(Messages, viewItems);
             }
