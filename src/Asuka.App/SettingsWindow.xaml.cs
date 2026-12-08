@@ -73,6 +73,7 @@ public sealed partial class SettingsWindow : Window
         AdvertisedHostBox.Text = draft.AdvertisedHost ?? string.Empty;
         TokenBox.Password = draft.AccessToken;
         ApplicationIdBox.Text = draft.ApplicationId;
+        QqGuildSwitch.IsOn = draft.QqGuildEvents;
         WebhookBox.Text = draft.WebhookUrls;
         ReconnectSwitch.IsOn = draft.AutoReconnect;
         ReconnectBox.Value = draft.ReconnectSeconds;
@@ -122,6 +123,7 @@ public sealed partial class SettingsWindow : Window
                     : AdvertisedHostBox.Text.Trim(),
                 AccessToken = TokenBox.Password,
                 ApplicationId = ApplicationIdBox.Text.Trim(),
+                QqGuildEvents = QqGuildSwitch.IsOn,
                 WebhookUrls = WebhookBox.Text,
                 AutoReconnect = ReconnectSwitch.IsOn,
                 ReconnectSeconds = reconnect,
@@ -163,7 +165,8 @@ public sealed partial class SettingsWindow : Window
         }
 
         ApplicationIdBox.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
-        TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : protocol == ProtocolKind.Discord ? "Bot token" : "Access token";
+        QqGuildSwitch.Visibility = protocol == ProtocolKind.QqOfficial ? Visibility.Visible : Visibility.Collapsed;
+        TokenBox.Header = protocol is ProtocolKind.QqOfficial or ProtocolKind.Feishu ? "App secret" : protocol == ProtocolKind.Discord ? "Bot token" : "Access token";
         if (!protocol.IsOneBot())
         {
             var fixedMode = protocol.SelectTransport(TransportMode.WebSocketServer);

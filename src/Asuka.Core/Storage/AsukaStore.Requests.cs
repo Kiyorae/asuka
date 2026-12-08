@@ -113,6 +113,7 @@ public sealed partial class AsukaStore
             };
         }
 
+        await RequireGroupAdmissionAsync(groupId, userId, transaction, token).ConfigureAwait(false);
         if (operatorId is not null && !await MemberExistsAsync(groupId, operatorId, transaction, token).ConfigureAwait(false))
         {
             throw new PlatformException(
@@ -195,6 +196,18 @@ public sealed partial class AsukaStore
             async token =>
             {
                 using var transaction = _connection.BeginTransaction(deferred: false);
+                if (request.GroupId is { } groupId && request.Resolution is null)
+                {
+                    var candidate = request.Kind switch
+                    {
+                        RequestKind.GroupJoin => request.RequesterId,
+                        RequestKind.GroupInvitedJoin => request.TargetUserId,
+                        RequestKind.GroupInvite => request.SelfId,
+                        _ => null,
+                    };
+                    if (candidate is not null)
+                        await RequireGroupAdmissionAsync(groupId, candidate, transaction, token).ConfigureAwait(false);
+                }
                 using var command = _connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = """

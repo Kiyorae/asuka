@@ -20,6 +20,7 @@ public sealed record AppPreferences
     public string Path { get; init; } = string.Empty;
     public string? AdvertisedHost { get; init; }
     public string ApplicationId { get; init; } = string.Empty;
+    public bool QqGuildEvents { get; init; }
     [JsonIgnore]
     public string AccessToken { get; init; } = string.Empty;
     public string WebhookUrls { get; init; } = string.Empty;
@@ -48,6 +49,7 @@ public sealed record AppPreferences
         return protocol switch
         {
             ProtocolKind.Discord => $"REST base: {endpoint}/api/v10 · Gateway discovery: GET /gateway/bot",
+            ProtocolKind.QqOfficial => $"API base: {endpoint} · Token: POST /app/getAppAccessToken · Gateway: GET /gateway/bot",
             ProtocolKind.Feishu => $"API base: {endpoint} · Token: POST /open-apis/auth/v3/tenant_access_token/internal · Long connection: POST /callback/ws/endpoint",
             _ => throw new ArgumentOutOfRangeException(nameof(protocol)),
         };
@@ -65,6 +67,7 @@ public sealed record AppPreferences
             AdvertisedHost = string.IsNullOrWhiteSpace(AdvertisedHost) ? null : AdvertisedHost.Trim(),
             AccessToken = AccessToken,
             ApplicationId = ApplicationId.Trim(),
+            QqGuildEvents = QqGuildEvents,
             MilkyWebhookUrls = WebhookUrls
                 .Split(['\r', '\n', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
             OneBotWebhookUrls = OneBotWebhookUrls

@@ -9,6 +9,7 @@ namespace Asuka.Tests.App;
 public sealed class AppPreferencesTests
 {
     [TestMethod]
+    [DataRow(ProtocolKind.QqOfficial)]
     [DataRow(ProtocolKind.Discord)]
     [DataRow(ProtocolKind.Feishu)]
     public void BotApisUseTheirServiceTransportAndKeepAppSecretsOutOfSettings(ProtocolKind protocol)

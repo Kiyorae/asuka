@@ -17,6 +17,8 @@ public sealed class GroupFilesDialog : ContentDialog, IDisposable
 {
     private readonly AppEnvironment _environment;
     private readonly Group _group;
+    private Group? _currentGroup;
+    private readonly GroupMuteExpiryTimer _muteExpiryTimer;
     private readonly User _operator;
     private readonly Window _owner;
     private readonly CancellationTokenSource _lifetime = new();
@@ -59,19 +61,20 @@ public sealed class GroupFilesDialog : ContentDialog, IDisposable
         if (_disposed) return;
         _disposed = true;
         _opened = false;
+        _muteExpiryTimer.Stop();
         _environment.Store.Changed -= StoreChanged;
         _environment.PreferencesChanged -= PreferencesChanged;
         _lifetime.Cancel();
         _lifetime.Dispose();
         GC.SuppressFinalize(this);
     }
-    private bool _wholeMuted;
 
     public GroupFilesDialog(AppEnvironment environment, Group group, User @operator, Window parent)
     {
         _environment = environment;
         _group = group;
-        _wholeMuted = group.WholeMuted;
+        _currentGroup = group;
+        _muteExpiryTimer = new GroupMuteExpiryTimer(UpdateActions);
         _operator = @operator;
         _owner = parent;
         _cancellationToken = _lifetime.Token;
@@ -249,7 +252,7 @@ public sealed class GroupFilesDialog : ContentDialog, IDisposable
                 RequireActiveContext();
                 _member = await _environment.Store.GetMemberAsync(_group.Id, _operator.Id, _cancellationToken);
                 var group = await _environment.Store.GetGroupAsync(_group.Id, _cancellationToken);
-                _wholeMuted = group?.WholeMuted ?? true;
+                _currentGroup = group;
                 Title = $"Files · {group?.Name ?? _group.Name}";
                 if (_parentId != "/")
                 {
@@ -346,13 +349,15 @@ public sealed class GroupFilesDialog : ContentDialog, IDisposable
 
     private void UpdateActions()
     {
+        if (_disposed) return;
+        _muteExpiryTimer.Schedule(_currentGroup);
         var active = IsActiveContext && !_busy && !_refreshing && _member is not null;
         var selected = Selected;
         var manage = active && CanManage(selected);
         _list.IsEnabled = active;
         _rootButton.IsEnabled = active && _parentId != "/";
         _refresh.IsEnabled = IsActiveContext && !_busy && !_refreshing;
-        _upload.IsEnabled = active && !_member!.IsMuted && (!_wholeMuted || _member.Role > GroupRole.Member);
+        _upload.IsEnabled = active && !_member!.IsMuted && (_currentGroup?.WholeMuted == false || _member.Role > GroupRole.Member);
         _folderControls.Visibility = _member?.Role > GroupRole.Member && _parentId == "/" ? Visibility.Visible : Visibility.Collapsed;
         _folderName.IsEnabled = active;
         _createFolder.IsEnabled = active && _parentId == "/" && _member?.Role > GroupRole.Member && !string.IsNullOrWhiteSpace(_folderName.Text);
