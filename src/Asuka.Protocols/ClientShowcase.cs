@@ -37,7 +37,7 @@ public sealed class ClientShowcase
     private long _nextStep;
     private int _busy;
     private bool _seeded;
-    private string? _reactionTargetId;
+    private readonly Dictionary<Chat, string> _reactionTargets = [];
 
     public ClientShowcase(PlatformService platform, ShowcaseAssets assets)
     {
@@ -90,7 +90,7 @@ public sealed class ClientShowcase
             await _platform.ClearMessageHistoryAsync(GroupChat, cancellationToken).ConfigureAwait(false);
             await _platform.ClearMessageHistoryAsync(PrivateChat, cancellationToken).ConfigureAwait(false);
             _nextStep = 0;
-            _reactionTargetId = null;
+            _reactionTargets.Clear();
         }
         finally { Exit(); }
     }
@@ -110,15 +110,15 @@ public sealed class ClientShowcase
             if (cleared)
             {
                 await _platform.ClearMessageHistoryAsync(chat, cancellationToken).ConfigureAwait(false);
-                if (chat.Scene == ChatScene.Group) _reactionTargetId = null;
+                _reactionTargets.Remove(chat);
                 history = [];
             }
             var target = history.LastOrDefault(message => !message.IsRecalled);
             var sender = chat.Scene == ChatScene.Friend ? phase % 2 == 0 ? AliceId : BotId
                 : (phase % 3) switch { 0 => AliceId, 1 => BobId, _ => BotId };
             ShowcaseStep result;
-            if (chat.Scene == ChatScene.Group && capabilities.Reactions && phase is 18 or 19 or 20
-                && await TryReactionAsync(phase, target, cancellationToken).ConfigureAwait(false) is { } reaction)
+            if (capabilities.SupportsReactions(chat.Scene) && phase is 18 or 19 or 20
+                && await TryReactionAsync(protocol, chat, phase, target, cancellationToken).ConfigureAwait(false) is { } reaction)
             {
                 result = new ShowcaseStep(index, chat, phase == 20 ? ShowcaseStepKind.ReactionRemoved : ShowcaseStepKind.ReactionAdded,
                     reaction, cleared);
@@ -192,19 +192,22 @@ public sealed class ClientShowcase
         return new ForwardSegment(IdGenerator.MessageId(), nodes, "今天的小故事", "几位朋友的对话片段");
     }
 
-    private async Task<Message?> TryReactionAsync(int phase, Message? latest, CancellationToken cancellationToken)
+    private async Task<Message?> TryReactionAsync(ProtocolKind protocol, Chat chat, int phase, Message? latest, CancellationToken cancellationToken)
     {
-        var target = phase == 18 || _reactionTargetId is null ? latest
-            : await _platform.Store.GetMessageAsync(_reactionTargetId, cancellationToken).ConfigureAwait(false);
-        if (target is null || target.IsRecalled || target.Chat != GroupChat) return null;
+        var target = phase == 18 || !_reactionTargets.TryGetValue(chat, out var id) ? latest
+            : await _platform.Store.GetMessageAsync(id, cancellationToken).ConfigureAwait(false);
+        if (target is null || target.IsRecalled || target.Anonymous is not null || target.Chat != chat) return null;
         var added = phase != 20;
-        var user = phase == 19 ? BobId : AliceId;
-        var face = phase == 19 ? "66" : "76";
+        var secondUser = chat.Scene == ChatScene.Group ? BobId : BotId;
+        var user = phase == 19 ? secondUser : AliceId;
+        var type = protocol == ProtocolKind.Discord ? DiscordReaction.StorageType : "face";
+        var reaction = protocol == ProtocolKind.Discord
+            ? (phase == 19 ? "❤️" : "👍") : (phase == 19 ? "66" : "76");
         var existing = await _platform.Store.GetMessageReactionsAsync(target.Id, cancellationToken).ConfigureAwait(false);
-        if (existing.Any(reaction => reaction.UserId == user && reaction.Reaction == face && reaction.ReactionType == "face") == added)
+        if (existing.Any(row => row.UserId == user && row.Reaction == reaction && row.ReactionType == type) == added)
             return null;
-        await _platform.ReactAsync(target.Id, user, face, added, "face", cancellationToken).ConfigureAwait(false);
-        _reactionTargetId = target.Id;
+        await _platform.ReactAsync(target.Id, user, reaction, added, type, cancellationToken).ConfigureAwait(false);
+        _reactionTargets[chat] = target.Id;
         return target;
     }
 

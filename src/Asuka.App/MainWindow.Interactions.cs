@@ -1,4 +1,5 @@
 using Asuka.Core;
+using Asuka.Protocols;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -203,7 +204,9 @@ public sealed partial class MainWindow
             ItemHeight = 36,
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        foreach (var group in item.Reactions.GroupBy(reaction => (reaction.ReactionType, reaction.Reaction)))
+        var capabilities = _environment.Capabilities;
+        foreach (var group in item.Reactions.Where(reaction => capabilities.SupportsReactions(item.Message.Scene, reaction.ReactionType))
+            .GroupBy(reaction => (reaction.ReactionType, reaction.Reaction)))
         {
             var selected = group.Any(reaction => reaction.UserId == _environment.CurrentPersona?.Id);
             var button = new Button
@@ -224,6 +227,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(button, $"{(selected ? "Remove" : "Add")} reaction {group.Key.Reaction}, {group.Count()} people");
             button.Click += async (_, _) =>
             {
+                if (_environment.Capabilities.Protocol != capabilities.Protocol || _environment.SelectedChat != item.Message.Chat) return;
                 button.IsEnabled = false;
                 try { await _environment.ReactAsync(item.Id, group.Key.Reaction, group.Key.ReactionType, !selected); }
                 catch (Exception exception) { ShowError(exception); }
@@ -237,22 +241,40 @@ public sealed partial class MainWindow
 
     private async Task ShowReactionPickerAsync(MessageItem item)
     {
+        var capabilities = _environment.Capabilities;
+        if (item.Message.Chat != _environment.SelectedChat || !capabilities.SupportsReactions(item.Message.Scene)
+            || item.Message.Anonymous is not null || item.Message.IsRecalled) return;
         if (!TryEnterDialog()) return;
         try
         {
-            var type = new ComboBox { Header = "Reaction type", ItemsSource = new[] { "QQ face", "Unicode emoji" }, SelectedIndex = 0 };
-            var value = new TextBox { Header = "Reaction ID", Text = "76", PlaceholderText = "QQ face ID or Unicode code point" };
+            var discord = capabilities.Protocol == ProtocolKind.Discord;
+            var type = discord ? null : new ComboBox
+            {
+                Header = "Reaction type",
+                ItemsSource = new[] { "QQ face", "Unicode emoji" },
+                SelectedIndex = 0,
+            };
+            var value = new TextBox
+            {
+                Header = discord ? "Emoji or custom name:id" : "Reaction ID",
+                Text = discord ? "👍" : "76",
+                PlaceholderText = discord ? "👍 or party_blob:123456789" : "QQ face ID or Unicode code point",
+            };
             var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             foreach (var (id, label) in new[] { ("76", "👍"), ("14", "🙂"), ("66", "❤"), ("4", "😎"), ("5", "😭") })
             {
                 var button = new Button { Content = label };
-                button.Click += (_, _) => { type.SelectedIndex = 0; value.Text = id; };
+                button.Click += (_, _) =>
+                {
+                    if (type is not null) type.SelectedIndex = 0;
+                    value.Text = discord ? label : id;
+                };
                 choices.Children.Add(button);
             }
 
             var panel = new StackPanel { Spacing = 12, MinWidth = 300 };
             panel.Children.Add(choices);
-            panel.Children.Add(type);
+            if (type is not null) panel.Children.Add(type);
             panel.Children.Add(value);
             var dialog = new ContentDialog
             {
@@ -263,11 +285,14 @@ public sealed partial class MainWindow
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Primary,
             };
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            value.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = discord
+                ? DiscordReaction.TryParse(value.Text.Trim(), out _, out _) : !string.IsNullOrWhiteSpace(value.Text);
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && _environment.Capabilities.Protocol == capabilities.Protocol
+                && _environment.SelectedChat == item.Message.Chat)
             {
                 var reaction = value.Text.Trim();
-                if (reaction.Length == 0) throw new InvalidOperationException("Enter a reaction ID.");
-                await _environment.ReactAsync(item.Id, reaction, type.SelectedIndex == 0 ? "face" : "emoji", true);
+                var reactionType = discord ? DiscordReaction.StorageType : type!.SelectedIndex == 0 ? "face" : "emoji";
+                await _environment.ReactAsync(item.Id, reaction, reactionType, true);
             }
         }
         catch (Exception exception) { ShowError(exception); }
@@ -276,6 +301,8 @@ public sealed partial class MainWindow
 
     private static string ReactionLabel(string reaction, string type)
     {
+        if (type == DiscordReaction.StorageType)
+            return DiscordReaction.TryParse(reaction, out var name, out var id) && id is not null ? $":{name}:" : reaction;
         if (type == "face")
         {
             return reaction switch { "76" => "👍", "14" => "🙂", "66" => "❤", "4" => "😎", "5" => "😭", _ => $"Face {reaction}" };

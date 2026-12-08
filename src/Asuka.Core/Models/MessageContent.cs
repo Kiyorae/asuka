@@ -59,7 +59,8 @@ public sealed record AnonymousSegment(bool Ignore = false) : MessageSegment
 
 public sealed record MentionSegment(string? UserId) : MessageSegment
 {
-    public override string TextPreview => UserId is null ? "@everyone" : $"@{UserId}";
+    public bool HereOnly { get; init; }
+    public override string TextPreview => UserId is not null ? $"@{UserId}" : HereOnly ? "@here" : "@everyone";
 }
 
 public sealed record FaceSegment(string Id, string? Name = null, bool IsLarge = false) : MessageSegment
@@ -99,6 +100,7 @@ public sealed record FileSegment(Asset Asset) : MessageSegment
 
 public sealed record ReplySegment(string MessageId, string? UserId = null) : MessageSegment
 {
+    public bool MentionAuthor { get; init; }
     public override string TextPreview => string.Empty;
 }
 
@@ -178,7 +180,8 @@ internal sealed class MessageSegmentJsonConverter : JsonConverter<MessageSegment
         {
             "text" => new TextSegment(GetString(root, "text") ?? string.Empty),
             "anonymous" => new AnonymousSegment(root.TryGetProperty("ignore", out var ignore) && ignore.GetBoolean()),
-            "mention" => new MentionSegment(GetString(root, "user_id")),
+            "mention" => new MentionSegment(GetString(root, "user_id"))
+            { HereOnly = root.TryGetProperty("here_only", out var here) && here.GetBoolean() },
             "face" => new FaceSegment(GetString(root, "id") ?? string.Empty, GetString(root, "name"),
                 root.TryGetProperty("is_large", out var large) && large.GetBoolean()),
             "image" => new ImageSegment(GetAsset(root, options), GetString(root, "sub_type") ?? "normal", GetString(root, "summary")),
@@ -189,7 +192,8 @@ internal sealed class MessageSegmentJsonConverter : JsonConverter<MessageSegment
             "video" => new VideoSegment(GetAsset(root, options),
                 root.TryGetProperty("thumbnail", out var thumbnail) ? thumbnail.Deserialize<Asset>(options) : null),
             "file" => new FileSegment(GetAsset(root, options)),
-            "reply" => new ReplySegment(GetString(root, "message_id") ?? string.Empty, GetString(root, "user_id")),
+            "reply" => new ReplySegment(GetString(root, "message_id") ?? string.Empty, GetString(root, "user_id"))
+            { MentionAuthor = root.TryGetProperty("mention_author", out var mentionAuthor) && mentionAuthor.GetBoolean() },
             "poke" => new PokeSegment(GetString(root, "user_id")),
             "forward" => new ForwardSegment(
                 GetString(root, "id") ?? string.Empty,
@@ -222,6 +226,7 @@ internal sealed class MessageSegmentJsonConverter : JsonConverter<MessageSegment
             case MentionSegment mention:
                 writer.WriteString("type", "mention");
                 WriteOptionalString(writer, "user_id", mention.UserId);
+                if (mention.HereOnly) writer.WriteBoolean("here_only", true);
                 break;
             case FaceSegment face:
                 writer.WriteString("type", "face");
@@ -266,6 +271,7 @@ internal sealed class MessageSegmentJsonConverter : JsonConverter<MessageSegment
                 writer.WriteString("type", "reply");
                 writer.WriteString("message_id", reply.MessageId);
                 WriteOptionalString(writer, "user_id", reply.UserId);
+                if (reply.MentionAuthor) writer.WriteBoolean("mention_author", true);
                 break;
             case PokeSegment poke:
                 writer.WriteString("type", "poke");

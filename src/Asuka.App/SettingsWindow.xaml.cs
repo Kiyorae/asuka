@@ -163,7 +163,7 @@ public sealed partial class SettingsWindow : Window
         }
 
         ApplicationIdBox.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
-        TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : "Access token";
+        TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : protocol == ProtocolKind.Discord ? "Bot token" : "Access token";
         if (!protocol.IsOneBot())
         {
             var fixedMode = protocol.SelectTransport(TransportMode.WebSocketServer);

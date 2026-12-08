@@ -924,7 +924,8 @@ public sealed partial class ProtocolSession : IAsyncDisposable
     {
         try
         {
-            await foreach (var domainEvent in _platform.Events(cancellationToken).ConfigureAwait(false))
+            await foreach (var domainEvent in _platform.Events(
+                includeOwnMembership: _implementation is DiscordBotProtocol, cancellationToken).ConfigureAwait(false))
             {
                 if (domainEvent.SelfId != _implementation.SelfId) continue;
                 IReadOnlyList<OutboundFrame> frames;

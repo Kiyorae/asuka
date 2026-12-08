@@ -79,15 +79,18 @@ public sealed class ProtocolCapabilitiesTests
     }
 
     [TestMethod]
-    public void ReactionIsMilkyGroupOnly()
+    public void MilkyAndDiscordKeepTheirOwnReactionTypes()
     {
-        foreach (var protocol in Enum.GetValues<ProtocolKind>())
+        foreach (var kind in Enum.GetValues<ProtocolKind>())
         {
-            var capabilities = ProtocolCapabilities.For(protocol);
             foreach (var scene in Enum.GetValues<ChatScene>())
             {
-                Assert.AreEqual(protocol == ProtocolKind.Milky && scene == ChatScene.Group,
-                    capabilities.SupportsReactions(scene));
+                var capabilities = ProtocolCapabilities.For(kind);
+                var milky = kind == ProtocolKind.Milky && scene == ChatScene.Group;
+                var discord = kind == ProtocolKind.Discord && scene is ChatScene.Group or ChatScene.Friend;
+                Assert.AreEqual(milky || discord, capabilities.SupportsReactions(scene));
+                Assert.AreEqual(milky, capabilities.SupportsReactions(scene, "emoji"));
+                Assert.AreEqual(discord, capabilities.SupportsReactions(scene, DiscordReaction.StorageType));
             }
         }
     }

@@ -7,6 +7,7 @@ public enum ProtocolKind
     OneBotV11,
     OneBotV12,
     Milky,
+    Discord = 4,
     Feishu = 5,
 }
 
@@ -22,12 +23,12 @@ public enum TransportMode
 public static class ProtocolKindExtensions
 {
     public static bool IsOneBot(this ProtocolKind kind) => kind is ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12;
-    public static bool IsBotApi(this ProtocolKind kind) => kind is ProtocolKind.Feishu;
+    public static bool IsBotApi(this ProtocolKind kind) => kind is ProtocolKind.Discord or ProtocolKind.Feishu;
 
     public static TransportMode SelectTransport(this ProtocolKind kind, TransportMode selected) => kind switch
     {
         ProtocolKind.Milky => TransportMode.MilkyService,
-        ProtocolKind.Feishu => TransportMode.BotApiService,
+        ProtocolKind.Discord or ProtocolKind.Feishu => TransportMode.BotApiService,
         _ when selected is TransportMode.BotApiService or TransportMode.MilkyService => TransportMode.WebSocketServer,
         _ => selected,
     };
@@ -36,6 +37,7 @@ public static class ProtocolKindExtensions
     {
         ProtocolKind.OneBotV11 => "OneBot V11",
         ProtocolKind.OneBotV12 => "OneBot V12",
+        ProtocolKind.Discord => "Discord v10",
         _ => kind.ToString(),
     };
 }
