@@ -288,6 +288,13 @@
                                 VerticalAlignment="Top"
                                 Orientation="Horizontal"
                                 Spacing="6">
+                                <Button
+                                    x:Name="GroupMembersButton"
+                                    Height="38"
+                                    Click="ManageGroup_Click"
+                                    Content="Members"
+                                    AutomationProperties.Name="Manage group members"
+                                    Visibility="Collapsed" />
                                 <ToggleButton
                                     x:Name="ToggleConsoleButton"
                                     Width="38"

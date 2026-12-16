@@ -85,23 +85,29 @@ public sealed partial class AsukaStore
         }, cancellationToken);
     }
 
-    public Task<bool> SetAdminWithNotificationsAsync(string groupId, string userId, string operatorId, bool granted,
+    public async Task<bool> SetAdminWithNotificationsAsync(string groupId, string userId, string operatorId, bool granted,
         IReadOnlyCollection<string> selfIds, CancellationToken cancellationToken = default) =>
-        ChangeMemberWithNotificationsAsync(groupId, userId, operatorId, granted, selfIds, cancellationToken);
+        await ChangeMemberWithNotificationsAsync(groupId, userId, operatorId, granted, selfIds, cancellationToken)
+            .ConfigureAwait(false) is not null;
 
-    public Task<bool> RemoveMemberWithNotificationsAsync(string groupId, string userId, string operatorId,
-        GroupMemberChangeReason reason, IReadOnlyCollection<string> recipients, CancellationToken cancellationToken = default)
+    public async Task<bool> RemoveMemberWithNotificationsAsync(string groupId, string userId, string operatorId,
+        GroupMemberChangeReason reason, IReadOnlyCollection<string> recipients, CancellationToken cancellationToken = default) =>
+        await RemoveMemberAndGetRecipientsAsync(groupId, userId, operatorId, reason, recipients, cancellationToken)
+            .ConfigureAwait(false) is not null;
+
+    internal Task<IReadOnlyList<string>?> RemoveMemberAndGetRecipientsAsync(string groupId, string userId, string operatorId,
+        GroupMemberChangeReason reason, IReadOnlyCollection<string> recipients, CancellationToken cancellationToken)
     {
         if (reason is not (GroupMemberChangeReason.Voluntary or GroupMemberChangeReason.Administrative))
             throw new PlatformException(PlatformError.InvalidParameter, "A member removal must be voluntary or administrative");
         return ChangeMemberWithNotificationsAsync(groupId, userId, operatorId, null, recipients, cancellationToken);
     }
 
-    private async Task<bool> ChangeMemberWithNotificationsAsync(string groupId, string userId, string operatorId,
+    internal async Task<IReadOnlyList<string>?> ChangeMemberWithNotificationsAsync(string groupId, string userId, string operatorId,
         bool? granted, IReadOnlyCollection<string> selfIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(selfIds);
-        var changed = await WithGateAsync(async token =>
+        var recipients = await WithGateAsync(async token =>
         {
             using var transaction = _connection.BeginTransaction(deferred: false);
             if (!await ExistsAsync("groups", groupId, token, transaction).ConfigureAwait(false))
@@ -109,7 +115,7 @@ public sealed partial class AsukaStore
             var target = await ReadNotificationMemberRoleAsync(groupId, userId, transaction, token).ConfigureAwait(false);
             if (target is null)
             {
-                if (granted is null) return false;
+                if (granted is null) return null;
                 throw new PlatformException(PlatformError.NotAMember, $"User {userId} is not a member of group {groupId}")
                 { GroupId = groupId, UserId = userId };
             }
@@ -122,17 +128,12 @@ public sealed partial class AsukaStore
             {
                 if (actor != GroupRole.Owner)
                     throw new PlatformException(PlatformError.NotPermitted, "Only the group owner can manage administrators");
-                if (target == (granted.Value ? GroupRole.Admin : GroupRole.Member)) return false;
+                if (target == (granted.Value ? GroupRole.Admin : GroupRole.Member)) return null;
             }
             else if (operatorId != userId && (actor is null || actor <= GroupRole.Member || actor <= target))
                 throw new PlatformException(PlatformError.NotPermitted, "Removing another member requires a strictly higher administrator role");
 
-            var recipients = new List<string>();
-            foreach (var selfId in selfIds.Distinct(StringComparer.Ordinal))
-            {
-                if (await ReadNotificationMemberRoleAsync(groupId, selfId, transaction, token).ConfigureAwait(false) is not null)
-                    recipients.Add(selfId);
-            }
+            var memberBots = await ReadGroupBotRecipientsAsync(groupId, selfIds, transaction, token).ConfigureAwait(false);
             using (var mutation = _connection.CreateCommand())
             {
                 mutation.Transaction = transaction;
@@ -146,45 +147,63 @@ public sealed partial class AsukaStore
             }
             var kind = granted is not null ? GroupNotificationKind.AdminChange
                 : operatorId == userId ? GroupNotificationKind.Quit : GroupNotificationKind.Kick;
-            var time = DateTimeOffset.UtcNow;
-            foreach (var recipient in recipients)
-            {
-                using var command = _connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText = """
-                    UPDATE request_notification_sequence SET next_seq=next_seq+1
-                    WHERE id=1 AND typeof(next_seq)='integer' AND next_seq < 9223372036854775807
-                    RETURNING next_seq-1;
-                    """;
-                var allocated = await command.ExecuteScalarAsync(token).ConfigureAwait(false);
-                if (allocated is null || allocated is DBNull)
-                    throw new StorePersistenceException("The notification sequence counter is exhausted or unavailable");
-                var sequence = Convert.ToInt64(allocated, CultureInfo.InvariantCulture);
-                command.Parameters.Clear();
-                command.CommandText = """
-                    INSERT INTO group_notification_history(notification_seq,self_id,kind,group_id,target_user_id,operator_id,is_set,time)
-                    VALUES($seq,$self,$kind,$group,$target,$operator,$is_set,$time);
-                    """;
-                Add(command, "$seq", sequence);
-                Add(command, "$self", recipient);
-                Add(command, "$kind", kind switch
-                {
-                    GroupNotificationKind.AdminChange => "admin_change",
-                    GroupNotificationKind.Kick => "kick",
-                    _ => "quit",
-                });
-                Add(command, "$group", groupId);
-                Add(command, "$target", userId);
-                Add(command, "$operator", kind == GroupNotificationKind.Quit ? null : operatorId);
-                Add(command, "$is_set", granted);
-                Add(command, "$time", ToTimestamp(time));
-                _ = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
-            }
+            await AppendMembershipHistoryAsync(groupId, userId, operatorId, kind, granted, memberBots, transaction, token).ConfigureAwait(false);
             await transaction.CommitAsync(token).ConfigureAwait(false);
-            return true;
+            return memberBots;
         }, cancellationToken).ConfigureAwait(false);
-        if (changed) Publish(StoreChangeKind.Members | StoreChangeKind.Conversations | StoreChangeKind.Notifications);
-        return changed;
+        if (recipients is not null) Publish(StoreChangeKind.Members | StoreChangeKind.Conversations | StoreChangeKind.Notifications);
+        return recipients;
+    }
+
+    private async Task AppendMembershipHistoryAsync(string groupId, string userId, string operatorId, GroupNotificationKind kind,
+        bool? granted, IReadOnlyList<string> memberBots, SqliteTransaction transaction, CancellationToken token)
+    {
+        var time = DateTimeOffset.UtcNow;
+        foreach (var recipient in memberBots)
+        {
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE request_notification_sequence SET next_seq=next_seq+1
+                WHERE id=1 AND typeof(next_seq)='integer' AND next_seq < 9223372036854775807
+                RETURNING next_seq-1;
+                """;
+            var allocated = await command.ExecuteScalarAsync(token).ConfigureAwait(false);
+            if (allocated is null || allocated is DBNull)
+                throw new StorePersistenceException("The notification sequence counter is exhausted or unavailable");
+            var sequence = Convert.ToInt64(allocated, CultureInfo.InvariantCulture);
+            command.Parameters.Clear();
+            command.CommandText = """
+                INSERT INTO group_notification_history(notification_seq,self_id,kind,group_id,target_user_id,operator_id,is_set,time)
+                VALUES($seq,$self,$kind,$group,$target,$operator,$is_set,$time);
+                """;
+            Add(command, "$seq", sequence);
+            Add(command, "$self", recipient);
+            Add(command, "$kind", kind switch
+            {
+                GroupNotificationKind.AdminChange => "admin_change",
+                GroupNotificationKind.Kick => "kick",
+                _ => "quit",
+            });
+            Add(command, "$group", groupId);
+            Add(command, "$target", userId);
+            Add(command, "$operator", kind == GroupNotificationKind.Quit ? null : operatorId);
+            Add(command, "$is_set", granted);
+            Add(command, "$time", ToTimestamp(time));
+            _ = await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ReadGroupBotRecipientsAsync(string groupId, IReadOnlyCollection<string> botIds,
+        SqliteTransaction transaction, CancellationToken cancellationToken)
+    {
+        var recipients = new List<string>();
+        foreach (var selfId in botIds.Distinct(StringComparer.Ordinal))
+        {
+            if (await ReadNotificationMemberRoleAsync(groupId, selfId, transaction, cancellationToken).ConfigureAwait(false) is not null)
+                recipients.Add(selfId);
+        }
+        return recipients;
     }
 
     private async Task<GroupRole?> ReadNotificationMemberRoleAsync(string groupId, string userId,

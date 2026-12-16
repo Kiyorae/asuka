@@ -305,13 +305,15 @@ public sealed partial class PlatformService : IAsyncDisposable
         return MutateAsync(token => Store.DeleteMessagesAsync(chat, token), cancellationToken);
     }
 
+    /// <summary>Simulates a user joining as a member. A supplied operator must already belong to the group.</summary>
     public Task<GroupMember> AddMemberAsync(
         string groupId,
         string userId,
         string? operatorId = null,
         GroupMemberChangeReason reason = GroupMemberChangeReason.Voluntary,
         CancellationToken cancellationToken = default) =>
-        MutateAsync(token => AddMemberCoreAsync(groupId, userId, operatorId, reason, token), cancellationToken);
+        MutateAsync(token => AddMemberCoreAsync(groupId, userId, operatorId, reason,
+            reason == GroupMemberChangeReason.Invited ? operatorId : null, request: null, token), cancellationToken);
 
     public Task RemoveMemberAsync(
         string groupId,
@@ -330,17 +332,17 @@ public sealed partial class PlatformService : IAsyncDisposable
                         .ConfigureAwait(false);
                 }
 
-                if (!await Store.RemoveMemberWithNotificationsAsync(groupId, userId, operatorId, reason,
-                    RegisteredBotIds(), token).ConfigureAwait(false)) return;
+                var recipients = await Store.RemoveMemberAndGetRecipientsAsync(groupId, userId, operatorId, reason,
+                    RegisteredBotIds(), token).ConfigureAwait(false);
+                if (recipients is null) return;
                 var effectiveReason = operatorId == userId ? GroupMemberChangeReason.Voluntary : GroupMemberChangeReason.Administrative;
-                await PublishToGroupBotsAsync(
-                    groupId,
+                PublishToRecipients(recipients,
                     new GroupMemberRemovedEvent(new GroupMemberChange(groupId, userId, operatorId, effectiveReason)),
-                    operatorId,
-                    CancellationToken.None).ConfigureAwait(false);
+                    operatorId);
             },
             cancellationToken);
 
+    /// <summary>Grants or revokes administrator status. Only the owner may change another member's role.</summary>
     public Task SetAdminAsync(
         string groupId,
         string userId,
@@ -350,13 +352,13 @@ public sealed partial class PlatformService : IAsyncDisposable
         MutateAsync(
             async token =>
             {
-                if (!await Store.SetAdminWithNotificationsAsync(groupId, userId, operatorId, granted,
-                    RegisteredBotIds(), token).ConfigureAwait(false)) return;
-                await PublishToGroupBotsAsync(
-                    groupId,
-                    new GroupAdminChangedEvent(new GroupAdminChange(groupId, userId, operatorId, granted)),
-                    operatorId,
-                    CancellationToken.None).ConfigureAwait(false);
+                var recipients = await Store.ChangeMemberWithNotificationsAsync(groupId, userId, operatorId, granted,
+                    RegisteredBotIds(), token).ConfigureAwait(false);
+                if (recipients is not null)
+                {
+                    var change = new GroupAdminChange(groupId, userId, operatorId, granted);
+                    PublishToRecipients(recipients, new GroupAdminChangedEvent(change), operatorId);
+                }
             },
             cancellationToken);
 
@@ -799,21 +801,8 @@ public sealed partial class PlatformService : IAsyncDisposable
                             throw InvalidParameter("The group join request is missing a group ID");
                         }
 
-                        _ = await Store.AcceptGroupRequestAsync(
-                            request,
-                            request.GroupId,
-                            request.RequesterId,
-                            request.SelfId,
-                            token).ConfigureAwait(false);
-                        await PublishToGroupBotsAsync(
-                            request.GroupId,
-                            new GroupMemberAddedEvent(new GroupMemberChange(
-                                request.GroupId,
-                                request.RequesterId,
-                                request.SelfId,
-                                GroupMemberChangeReason.Administrative)),
-                            request.SelfId,
-                            CancellationToken.None).ConfigureAwait(false);
+                        _ = await AddMemberCoreAsync(request.GroupId, request.RequesterId, request.SelfId,
+                            GroupMemberChangeReason.Administrative, inviterId: null, request, token).ConfigureAwait(false);
                         break;
                     case RequestKind.GroupInvitedJoin:
                         if (request.GroupId is null || request.TargetUserId is null)
@@ -821,12 +810,8 @@ public sealed partial class PlatformService : IAsyncDisposable
                             throw InvalidParameter("The invited join request is missing its group or target user");
                         }
 
-                        _ = await Store.AcceptGroupRequestAsync(request, request.GroupId, request.TargetUserId,
-                            request.SelfId, token).ConfigureAwait(false);
-                        await PublishToGroupBotsAsync(request.GroupId,
-                            new GroupMemberAddedEvent(new GroupMemberChange(request.GroupId, request.TargetUserId,
-                                request.SelfId, GroupMemberChangeReason.Administrative, request.RequesterId)),
-                            request.SelfId, CancellationToken.None).ConfigureAwait(false);
+                        _ = await AddMemberCoreAsync(request.GroupId, request.TargetUserId, request.SelfId,
+                            GroupMemberChangeReason.Administrative, request.RequesterId, request, token).ConfigureAwait(false);
                         break;
                     case RequestKind.GroupInvite:
                         if (request.GroupId is null)
@@ -834,22 +819,8 @@ public sealed partial class PlatformService : IAsyncDisposable
                             throw InvalidParameter("The group invitation is missing a group ID");
                         }
 
-                        _ = await Store.AcceptGroupRequestAsync(
-                            request,
-                            request.GroupId,
-                            request.SelfId,
-                            request.RequesterId,
-                            token).ConfigureAwait(false);
-                        await PublishToGroupBotsAsync(
-                            request.GroupId,
-                            new GroupMemberAddedEvent(new GroupMemberChange(
-                                request.GroupId,
-                                request.SelfId,
-                                request.RequesterId,
-                                GroupMemberChangeReason.Invited,
-                                request.RequesterId)),
-                            request.RequesterId,
-                            CancellationToken.None).ConfigureAwait(false);
+                        _ = await AddMemberCoreAsync(request.GroupId, request.SelfId, request.RequesterId,
+                            GroupMemberChangeReason.Invited, request.RequesterId, request, token).ConfigureAwait(false);
                         break;
                     default:
                         throw InvalidParameter("Unknown request type");
@@ -950,40 +921,14 @@ public sealed partial class PlatformService : IAsyncDisposable
         string userId,
         string? operatorId,
         GroupMemberChangeReason reason,
+        string? inviterId,
+        PendingRequest? request,
         CancellationToken cancellationToken)
     {
-        var group = await Store.GetGroupAsync(groupId, cancellationToken).ConfigureAwait(false)
-            ?? throw GroupNotFound(groupId);
-        _ = await Store.GetUserAsync(userId, cancellationToken).ConfigureAwait(false)
-            ?? throw UserNotFound(userId);
-        if (operatorId is not null
-            && await Store.GetMemberAsync(groupId, operatorId, cancellationToken).ConfigureAwait(false) is null)
-        {
-            throw NotAMember(groupId, operatorId);
-        }
-
-        if (await Store.GetMemberAsync(groupId, userId, cancellationToken).ConfigureAwait(false) is not null)
-        {
-            throw AlreadyExists($"User {userId} is already a member of group {groupId}");
-        }
-
-        if (await Store.GetMemberCountAsync(groupId, cancellationToken).ConfigureAwait(false) >= group.MaxMemberCount)
-        {
-            throw NotPermitted($"The group has reached its member limit of {group.MaxMemberCount}");
-        }
-
-        var member = new GroupMember(groupId, userId);
-        await Store.SaveAsync(member, cancellationToken).ConfigureAwait(false);
-        await PublishToGroupBotsAsync(
-            groupId,
-            new GroupMemberAddedEvent(new GroupMemberChange(
-                groupId,
-                userId,
-                operatorId ?? userId,
-                reason,
-                reason == GroupMemberChangeReason.Invited ? operatorId : null)),
-            operatorId,
-            CancellationToken.None).ConfigureAwait(false);
+        var (member, recipients) = await Store.AddMemberAsync(groupId, userId, operatorId, request,
+            RegisteredBotIds(), cancellationToken).ConfigureAwait(false);
+        var change = new GroupMemberChange(groupId, userId, operatorId ?? userId, reason, inviterId);
+        PublishToRecipients(recipients, new GroupMemberAddedEvent(change), operatorId);
         return member;
     }
 
@@ -1128,14 +1073,11 @@ public sealed partial class PlatformService : IAsyncDisposable
         }
 
         var memberIds = members.Select(member => member.UserId).ToHashSet(StringComparer.Ordinal);
-        // A removed bot receives its own departure after membership is committed.
-        // No other account outside the group is a recipient.
-        if (payload is GroupMemberRemovedEvent removed)
-        {
-            memberIds.Add(removed.Change.UserId);
-        }
+        PublishToRecipients(registered.Where(memberIds.Contains), payload, origin);
+    }
 
-        var recipients = registered.Where(memberIds.Contains).ToArray();
+    private void PublishToRecipients(IEnumerable<string> recipients, DomainEventPayload payload, string? origin)
+    {
         foreach (var selfId in recipients)
         {
             Publish(new DomainEvent(selfId, payload), origin);
