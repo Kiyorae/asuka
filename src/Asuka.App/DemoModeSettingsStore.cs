@@ -61,6 +61,7 @@ internal sealed class DemoModeSettingsStore
                     nameof(ProtocolKind.Milky) => ProtocolKind.Milky,
                     nameof(ProtocolKind.OneBotV11) => ProtocolKind.OneBotV11,
                     nameof(ProtocolKind.OneBotV12) => ProtocolKind.OneBotV12,
+                    nameof(ProtocolKind.Feishu) => ProtocolKind.Feishu,
                     _ => throw InvalidSettings(),
                 };
                 var result = new DemoLaunchOptions(enabled.GetBoolean(), kind, seconds);

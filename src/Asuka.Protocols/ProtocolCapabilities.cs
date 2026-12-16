@@ -5,13 +5,14 @@ namespace Asuka.Protocols;
 /// <summary>Client features backed by the official protocol, without implementation extensions.</summary>
 public sealed record ProtocolCapabilities(ProtocolKind Protocol)
 {
+    public bool IsBotApi => Protocol.IsBotApi();
     public bool Reactions => Protocol == ProtocolKind.Milky;
     // Event simulation is available even when the protocol has no corresponding bot action.
     public bool GroupNudgeEvents => Protocol is ProtocolKind.Milky or ProtocolKind.OneBotV11;
     public bool Nudges => GroupNudgeEvents;
     public bool Requests => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
     public bool MemberModeration => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
-    public bool MemberProfiles => MemberModeration;
+    public bool MemberProfiles => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
     public bool Faces => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.Milky;
     public bool ForwardedMessages => Faces;
     public bool Locations => Protocol is ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12;
@@ -33,7 +34,7 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
     public bool CacheCleanup => Protocol == ProtocolKind.OneBotV11;
     public bool ImplementationRestart => Protocol == ProtocolKind.OneBotV11;
     public bool SupportsAnonymous(ChatScene scene) => AnonymousMessages && scene == ChatScene.Group;
-    public bool SupportsReactions(ChatScene scene) => Reactions && scene == ChatScene.Group;
+    public bool SupportsReactions(ChatScene scene) => scene == ChatScene.Group && Reactions;
     public bool SupportsNudges(ChatScene scene) => scene == ChatScene.Group && GroupNudgeEvents
         || scene == ChatScene.Friend && Protocol == ProtocolKind.Milky;
     public bool SupportsSharedFileUploads(ChatScene scene) => scene == ChatScene.Group && GroupFileUploadEvents
@@ -41,7 +42,8 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
 
     public bool SupportsSegment(MessageSegment segment) => segment switch
     {
-        TextSegment or MentionSegment or ImageSegment or RecordSegment or VideoSegment or ReplySegment => true,
+        TextSegment or MentionSegment or ReplySegment => true,
+        ImageSegment or RecordSegment or VideoSegment => !IsBotApi,
         FaceSegment => Faces,
         AudioSegment => Audio,
         FileSegment => Files,
@@ -53,7 +55,8 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
 
     public static ProtocolCapabilities For(ProtocolKind protocol) => protocol switch
     {
-        ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12 or ProtocolKind.Milky => new(protocol),
+        ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12 or ProtocolKind.Milky
+            or ProtocolKind.Feishu => new(protocol),
         _ => throw new ArgumentOutOfRangeException(nameof(protocol)),
     };
 }

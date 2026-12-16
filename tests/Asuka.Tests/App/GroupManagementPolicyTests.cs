@@ -85,6 +85,7 @@ public sealed class GroupManagementPolicyTests
 
     [TestMethod]
     [DataRow(ProtocolKind.OneBotV12)]
+    [DataRow(ProtocolKind.Feishu)]
     public void OwnerCanRemoveMembersWhenProtocolHasNoQqModerationControls(ProtocolKind protocol)
     {
         var policy = Policy(protocol, GroupRole.Owner, GroupRole.Member);

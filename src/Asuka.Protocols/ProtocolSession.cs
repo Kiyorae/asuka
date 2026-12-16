@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using BadHttpRequestException = Microsoft.AspNetCore.Http.BadHttpRequestException;
 
 namespace Asuka.Protocols;
 
@@ -139,6 +140,7 @@ public sealed partial class ProtocolSession : IAsyncDisposable
                     SetState(new SessionState(SessionStateKind.Ready, _settings.Port));
                     break;
                 case TransportMode.OneBotHttpServer:
+                case TransportMode.BotApiService:
                     await StartServerAsync(milky: false, lifetimeToken, cancellationToken).ConfigureAwait(false);
                     SetRoundTripTime(new RoundTripTimeState(RoundTripTimeKind.Unsupported));
                     SetState(new SessionState(SessionStateKind.Ready, _settings.Port));
@@ -254,6 +256,7 @@ public sealed partial class ProtocolSession : IAsyncDisposable
             _peers.Clear();
             _ssePeers.Clear();
             if (_implementation is OneBotProtocol oneBot) oneBot.ClearPendingFileTransfers();
+            if (_implementation is BotApiProtocol botApi) botApi.EndSession();
             ResetOneBotHttpEvents();
             SetRoundTripTime(new RoundTripTimeState(RoundTripTimeKind.Unavailable));
             SetState(new SessionState(SessionStateKind.Idle));
@@ -281,7 +284,9 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         {
             KeepAliveInterval = TimeSpan.FromSeconds(20),
         });
-        app.Run(context => milky
+        app.Run(context => _implementation is BotApiProtocol botApi
+            ? HandleBotApiRequestAsync(botApi, context, sessionToken)
+            : milky
             ? HandleMilkyRequestAsync(context, sessionToken)
             : _settings.Transport == TransportMode.OneBotHttpServer
                 ? HandleOneBotHttpRequestAsync(context, sessionToken)
@@ -318,6 +323,49 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         }
 
         options.Listen(address, port, static listen => listen.Protocols = HttpProtocols.Http1);
+    }
+
+    private async Task HandleBotApiRequestAsync(BotApiProtocol api, HttpContext context, CancellationToken sessionToken)
+    {
+        if (RejectBrowserOrigin(context)) return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(sessionToken, context.RequestAborted);
+        var token = linked.Token;
+        var route = $"{context.Request.Method} {context.Request.Path}";
+        ObserveTraffic(new TrafficEntry(TrafficDirection.InboundCall, route, new JsonObject
+        {
+            ["method"] = context.Request.Method,
+            ["path"] = context.Request.Path.Value,
+        }));
+        try
+        {
+            if (context.Request.Path == "/gateway" && context.WebSockets.IsWebSocketRequest)
+                await api.HandleGatewayAsync(context, token).ConfigureAwait(false);
+            else
+            {
+                using var botAction = HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)
+                    ? null : _platform.BeginBotAction(api.SelfId);
+                await api.HandleHttpAsync(context, token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (!context.Response.HasStarted && error is JsonException or BadHttpRequestException or PlatformException)
+        {
+            var status = error switch
+            {
+                BadHttpRequestException bad => bad.StatusCode,
+                PlatformException { Error: PlatformError.NotAMember or PlatformError.NotPermitted or PlatformError.Muted or PlatformError.WholeGroupMuted } => 403,
+                PlatformException { Error: PlatformError.AlreadyExists } => 409,
+                PlatformException { Error: not PlatformError.InvalidParameter } => 404,
+                _ => 400,
+            };
+            await api.WriteErrorAsync(context, status, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested)
+                ObserveTraffic(new TrafficEntry(TrafficDirection.Reply, $"{route} → {context.Response.StatusCode}",
+                    new JsonObject { ["http_status"] = context.Response.StatusCode }));
+        }
     }
 
     private async Task HandleOneBotUpgradeAsync(HttpContext context, CancellationToken sessionToken)
@@ -878,6 +926,7 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         {
             await foreach (var domainEvent in _platform.Events(cancellationToken).ConfigureAwait(false))
             {
+                if (domainEvent.SelfId != _implementation.SelfId) continue;
                 IReadOnlyList<OutboundFrame> frames;
                 try
                 {
@@ -902,6 +951,16 @@ public sealed partial class ProtocolSession : IAsyncDisposable
                         TrafficDirection.OutboundEvent,
                         Summarize(frame),
                         frame.Payload));
+
+                    if (_implementation is BotApiProtocol api)
+                    {
+                        try { await api.DeliverAsync(frame, cancellationToken).ConfigureAwait(false); }
+                        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            OutboundDeliveryFailed?.Invoke(this, error);
+                        }
+                        continue;
+                    }
 
                     var peerSends = _peers.Values.Select(
                         peer => SendAsync(peer, frame, observe: false, cancellationToken));
@@ -1388,7 +1447,7 @@ internal static class TokenAuthentication
             : null;
     }
 
-    private static bool FixedEquals(string expected, string? actual)
+    internal static bool FixedEquals(string expected, string? actual)
     {
         if (actual is null)
         {

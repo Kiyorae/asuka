@@ -2374,6 +2374,8 @@ public sealed partial class MainWindow : Window
         ComposerBorder.Opacity = canCompose ? 1 : 0.65;
         ComposerTextBox.IsEnabled = canCompose;
         AttachButton.IsEnabled = canCompose;
+        AttachButton.Visibility = _environment.Capabilities.IsBotApi ? Visibility.Collapsed : Visibility.Visible;
+        AttachButton.Visibility = _environment.Capabilities.IsBotApi ? Visibility.Collapsed : Visibility.Visible;
         AttachButton.Text = _environment.Capabilities.Files ? "Attach file" : "Attach media";
         FaceButton.Visibility = _environment.Capabilities.Faces ? Visibility.Visible : Visibility.Collapsed;
         CustomFacesButton.Visibility = _environment.Capabilities.CustomFaces ? Visibility.Visible : Visibility.Collapsed;
@@ -2471,13 +2473,8 @@ public sealed partial class MainWindow : Window
         var isFailed = status.StartsWith("Failed", StringComparison.OrdinalIgnoreCase);
         var operationInProgress = Volatile.Read(ref _connectionInProgress) != 0;
         var showProgress = operationInProgress || isCaution;
-        var protocol = _environment.Preferences.Protocol switch
-        {
-            ProtocolKind.OneBotV12 => "OneBot V12",
-            ProtocolKind.Milky => "Milky",
-            _ => "OneBot V11",
-        };
-        var transport = _environment.Preferences.Protocol == ProtocolKind.Milky
+        var protocol = _environment.Preferences.Protocol.DisplayName();
+        var transport = !_environment.Preferences.Protocol.IsOneBot()
             ? "HTTP + WebSocket"
             : _environment.Preferences.Transport == TransportMode.OneBotHttpServer
                 ? "HTTP server"

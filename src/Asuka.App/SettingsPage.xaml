@@ -168,6 +168,7 @@
                     </StackPanel>
                     <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
                         <StackPanel Spacing="16">
+                        <TextBox x:Name="ApplicationIdBox" Header="Application ID" PlaceholderText="Defaults to the bot account ID" Visibility="Collapsed" />
                         <PasswordBox
                             x:Name="TokenBox"
                             Header="Access token"

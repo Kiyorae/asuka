@@ -66,12 +66,13 @@ public sealed partial class SettingsWindow : Window
     {
         var draft = _environment.Preferences;
         ProtocolBox.SelectedItem = draft.Protocol;
-        TransportBox.SelectedItem = draft.Protocol == ProtocolKind.Milky ? TransportMode.MilkyService : draft.Transport;
+        TransportBox.SelectedItem = draft.Protocol.SelectTransport(draft.Transport);
         HostBox.Text = draft.Host;
         PortBox.Value = draft.Port;
         PathBox.Text = draft.Path;
         AdvertisedHostBox.Text = draft.AdvertisedHost ?? string.Empty;
         TokenBox.Password = draft.AccessToken;
+        ApplicationIdBox.Text = draft.ApplicationId;
         WebhookBox.Text = draft.WebhookUrls;
         ReconnectSwitch.IsOn = draft.AutoReconnect;
         ReconnectBox.Value = draft.ReconnectSeconds;
@@ -112,7 +113,7 @@ public sealed partial class SettingsWindow : Window
             var preferences = _environment.Preferences with
             {
                 Protocol = protocol,
-                Transport = protocol == ProtocolKind.Milky ? TransportMode.MilkyService : transport,
+                Transport = protocol.SelectTransport(transport),
                 Host = HostBox.Text,
                 Port = port,
                 Path = PathBox.Text,
@@ -120,6 +121,7 @@ public sealed partial class SettingsWindow : Window
                     ? null
                     : AdvertisedHostBox.Text.Trim(),
                 AccessToken = TokenBox.Password,
+                ApplicationId = ApplicationIdBox.Text.Trim(),
                 WebhookUrls = WebhookBox.Text,
                 AutoReconnect = ReconnectSwitch.IsOn,
                 ReconnectSeconds = reconnect,
@@ -160,18 +162,21 @@ public sealed partial class SettingsWindow : Window
             return;
         }
 
-        if (protocol == ProtocolKind.Milky)
+        ApplicationIdBox.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
+        TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : "Access token";
+        if (!protocol.IsOneBot())
         {
-            TransportBox.ItemsSource = new[] { TransportMode.MilkyService };
-            TransportBox.SelectedItem = TransportMode.MilkyService;
+            var fixedMode = protocol.SelectTransport(TransportMode.WebSocketServer);
+            TransportBox.ItemsSource = new[] { fixedMode };
+            TransportBox.SelectedItem = fixedMode;
             TransportBox.IsEnabled = false;
             PathBox.IsEnabled = false;
-            WebhookBox.IsEnabled = true;
+            WebhookBox.IsEnabled = protocol == ProtocolKind.Milky;
         }
         else
         {
             var selected = TransportBox.SelectedItem is TransportMode mode
-                && mode != TransportMode.MilkyService
+                && mode is not (TransportMode.MilkyService or TransportMode.BotApiService)
                 ? mode
                 : TransportMode.WebSocketServer;
             TransportBox.ItemsSource = new[]
@@ -200,6 +205,11 @@ public sealed partial class SettingsWindow : Window
         var advertisedHost = string.IsNullOrWhiteSpace(AdvertisedHostBox.Text)
             ? host
             : AdvertisedHostBox.Text.Trim();
+        if (ProtocolBox.SelectedItem is ProtocolKind botApi && botApi.IsBotApi())
+        {
+            EndpointPreview.Text = AppPreferences.BotApiEndpointPreview(botApi, host, port);
+            return;
+        }
         if (ProtocolBox.SelectedItem is ProtocolKind.Milky)
         {
             EndpointPreview.Text =

@@ -7,6 +7,7 @@ public enum ProtocolKind
     OneBotV11,
     OneBotV12,
     Milky,
+    Feishu = 5,
 }
 
 public enum TransportMode
@@ -15,6 +16,28 @@ public enum TransportMode
     WebSocketClient,
     MilkyService,
     OneBotHttpServer,
+    BotApiService,
+}
+
+public static class ProtocolKindExtensions
+{
+    public static bool IsOneBot(this ProtocolKind kind) => kind is ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12;
+    public static bool IsBotApi(this ProtocolKind kind) => kind is ProtocolKind.Feishu;
+
+    public static TransportMode SelectTransport(this ProtocolKind kind, TransportMode selected) => kind switch
+    {
+        ProtocolKind.Milky => TransportMode.MilkyService,
+        ProtocolKind.Feishu => TransportMode.BotApiService,
+        _ when selected is TransportMode.BotApiService or TransportMode.MilkyService => TransportMode.WebSocketServer,
+        _ => selected,
+    };
+
+    public static string DisplayName(this ProtocolKind kind) => kind switch
+    {
+        ProtocolKind.OneBotV11 => "OneBot V11",
+        ProtocolKind.OneBotV12 => "OneBot V12",
+        _ => kind.ToString(),
+    };
 }
 
 public sealed record ConnectionSettings
@@ -36,6 +59,7 @@ public sealed record ConnectionSettings
     public string? AdvertisedHost { get; init; }
 
     public string AccessToken { get; init; } = string.Empty;
+    public string ApplicationId { get; init; } = string.Empty;
 
     public IReadOnlyList<string> MilkyWebhookUrls { get; init; } = [];
     public IReadOnlyList<string> OneBotWebhookUrls { get; init; } = [];
@@ -141,12 +165,17 @@ public sealed record ConnectionSettings
         {
             _ = GetWebhookEndpoints();
         }
-        else
+        else if (Transport != TransportMode.BotApiService)
         {
             _ = GetOneBotWebhookEndpoints();
         }
 
-        if (Transport is TransportMode.WebSocketServer or TransportMode.MilkyService or TransportMode.OneBotHttpServer)
+        if (Transport == TransportMode.BotApiService && string.IsNullOrWhiteSpace(AccessToken))
+        {
+            throw new InvalidOperationException("The bot API service requires an app secret or bot token.");
+        }
+
+        if (Transport is TransportMode.WebSocketServer or TransportMode.MilkyService or TransportMode.OneBotHttpServer or TransportMode.BotApiService)
         {
             if (string.IsNullOrWhiteSpace(AccessToken) && !AllowInsecureRemoteAccess)
             {
