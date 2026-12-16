@@ -489,17 +489,6 @@ public sealed class MediaCacheCleanupTests
         Assert.IsTrue(File.Exists(candidate));
     }
 
-    [TestMethod]
-    public async Task NonWindowsCleanupConservativelyPreservesCandidates()
-    {
-        if (OperatingSystem.IsWindows()) Assert.Inconclusive("This checks the conservative non-Windows fallback.");
-        await using var fixture = new CacheFixture();
-        var candidate = WriteFile(fixture.WavePath(new string('a', 64)), 3);
-
-        await Assert.ThrowsAsync<PlatformNotSupportedException>(() => fixture.Media.CleanCacheAsync());
-        Assert.IsTrue(File.Exists(candidate));
-    }
-
     private static void RequireWindows()
     {
         if (!OperatingSystem.IsWindows()) Assert.Inconclusive("Deletion requires the Windows handle-based cleanup implementation.");

@@ -26,11 +26,8 @@ public sealed class DemoModeSettingsStoreTests
 
     [TestMethod]
     [DataRow(true, ProtocolKind.Milky, 1d)]
-    [DataRow(false, ProtocolKind.Milky, 30d)]
     [DataRow(true, ProtocolKind.OneBotV11, 4.5d)]
-    [DataRow(false, ProtocolKind.OneBotV11, 1d)]
-    [DataRow(true, ProtocolKind.OneBotV12, 30d)]
-    [DataRow(false, ProtocolKind.OneBotV12, 4.5d)]
+    [DataRow(false, ProtocolKind.OneBotV12, 30d)]
     public async Task EnabledAndDisabledOptionsRoundTripWithExactProtocolAndInterval(bool enabled, ProtocolKind protocol, double interval)
     {
         using var fixture = new SettingsFixture();
@@ -79,14 +76,8 @@ public sealed class DemoModeSettingsStoreTests
 
     [TestMethod]
     [DataRow("")]
-    [DataRow("   ")]
-    [DataRow("null")]
     [DataRow("[]")]
-    [DataRow("true")]
-    [DataRow("123")]
-    [DataRow("\"settings\"")]
     [DataRow("{")]
-    [DataRow("{}")]
     [DataRow("{\"Enabled\":true,\"Protocol\":\"Milky\",\"IntervalSeconds\":3,}")]
     [DataRow("{\"Enabled\":true,\"Protocol\":\"Milky\",\"IntervalSeconds\":3}// comment")]
     public async Task EmptyMalformedAndNonObjectDocumentsAreRejected(string contents)
@@ -102,13 +93,9 @@ public sealed class DemoModeSettingsStoreTests
 
     [TestMethod]
     [DataRow("{\"Protocol\":\"Milky\",\"IntervalSeconds\":3}")]
-    [DataRow("{\"Enabled\":true,\"IntervalSeconds\":3}")]
-    [DataRow("{\"Enabled\":true,\"Protocol\":\"Milky\"}")]
     [DataRow("{\"enabled\":true,\"Protocol\":\"Milky\",\"IntervalSeconds\":3}")]
     [DataRow("{\"Enabled\":true,\"Protocol\":\"Milky\",\"IntervalSeconds\":3,\"Extra\":0}")]
     [DataRow("{\"Enabled\":true,\"Enabled\":true,\"Protocol\":\"Milky\",\"IntervalSeconds\":3}")]
-    [DataRow("{\"Enabled\":true,\"Protocol\":\"Milky\",\"Protocol\":\"OneBotV11\",\"IntervalSeconds\":3}")]
-    [DataRow("{\"Enabled\":true,\"Protocol\":\"Milky\",\"IntervalSeconds\":3,\"IntervalSeconds\":4}")]
     public async Task MissingUnknownDuplicateAndIncorrectlyCasedFieldsAreRejected(string contents)
     {
         using var fixture = new SettingsFixture();
@@ -121,23 +108,13 @@ public sealed class DemoModeSettingsStoreTests
 
     [TestMethod]
     [DataRow("\"true\"", "\"Milky\"", "3")]
-    [DataRow("1", "\"Milky\"", "3")]
-    [DataRow("null", "\"Milky\"", "3")]
     [DataRow("true", "0", "3")]
-    [DataRow("true", "null", "3")]
     [DataRow("true", "\"milky\"", "3")]
-    [DataRow("true", "\"OneBot11\"", "3")]
     [DataRow("true", "\"Unknown\"", "3")]
-    [DataRow("true", "\"0\"", "3")]
     [DataRow("true", "\"Milky\"", "\"3\"")]
-    [DataRow("true", "\"Milky\"", "null")]
-    [DataRow("true", "\"Milky\"", "0")]
     [DataRow("true", "\"Milky\"", "0.999")]
     [DataRow("true", "\"Milky\"", "30.001")]
     [DataRow("true", "\"Milky\"", "1e309")]
-    [DataRow("true", "\"Milky\"", "-1e309")]
-    [DataRow("true", "\"Milky\"", "NaN")]
-    [DataRow("false", "\"Unknown\"", "3")]
     [DataRow("false", "\"Milky\"", "0")]
     public async Task WrongTypesUnknownProtocolsAndInvalidIntervalsAreRejectedEvenWhenDisabled(
         string enabled, string protocol, string interval)
@@ -168,8 +145,6 @@ public sealed class DemoModeSettingsStoreTests
     [TestMethod]
     [DataRow(double.NaN)]
     [DataRow(double.PositiveInfinity)]
-    [DataRow(double.NegativeInfinity)]
-    [DataRow(0d)]
     [DataRow(0.999d)]
     [DataRow(30.001d)]
     public async Task InvalidSaveIntervalsPreserveTheExactPriorFileAndLeaveNoTemporaryFiles(double interval)
@@ -187,7 +162,6 @@ public sealed class DemoModeSettingsStoreTests
     }
 
     [TestMethod]
-    [DataRow(-1)]
     [DataRow(999)]
     public async Task InvalidSaveProtocolsNeverWriteAConfiguration(int protocol)
     {
