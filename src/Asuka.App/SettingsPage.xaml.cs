@@ -375,7 +375,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         {
             RateLimitBox.Visibility = protocol == ProtocolKind.OneBotV11 ? Visibility.Visible : Visibility.Collapsed;
             ApplicationIdBox.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
-            TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : "Access token";
+            TokenBox.Header = protocol is ProtocolKind.Feishu ? "App secret" : protocol == ProtocolKind.Discord ? "Bot token" : "Access token";
             HeartbeatSwitch.Visibility = HeartbeatIntervalBox.Visibility = protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;
             WebhookBox.Visibility = protocol == ProtocolKind.Milky ? Visibility.Visible : Visibility.Collapsed;
             OneBotWebhookBox.Visibility = WebhookTimeoutBox.Visibility = protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;

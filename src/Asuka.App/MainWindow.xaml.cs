@@ -2375,7 +2375,6 @@ public sealed partial class MainWindow : Window
         ComposerTextBox.IsEnabled = canCompose;
         AttachButton.IsEnabled = canCompose;
         AttachButton.Visibility = _environment.Capabilities.IsBotApi ? Visibility.Collapsed : Visibility.Visible;
-        AttachButton.Visibility = _environment.Capabilities.IsBotApi ? Visibility.Collapsed : Visibility.Visible;
         AttachButton.Text = _environment.Capabilities.Files ? "Attach file" : "Attach media";
         FaceButton.Visibility = _environment.Capabilities.Faces ? Visibility.Visible : Visibility.Collapsed;
         CustomFacesButton.Visibility = _environment.Capabilities.CustomFaces ? Visibility.Visible : Visibility.Collapsed;

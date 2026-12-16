@@ -34,7 +34,7 @@
                 </ComboBox>
                 <ComboBox x:Name="ProtocolBox" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Protocol filter">
                     <x:String>All protocols</x:String><x:String>OneBot V11</x:String><x:String>OneBot V12</x:String><x:String>Milky</x:String>
-                    <x:String>Feishu</x:String>
+                    <x:String>Discord v10</x:String><x:String>Feishu</x:String>
                 </ComboBox>
             </Grid>
             <CheckBox x:Name="ErrorsOnlyBox" Content="Errors only" MinHeight="28" />

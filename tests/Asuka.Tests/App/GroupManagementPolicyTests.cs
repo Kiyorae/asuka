@@ -85,6 +85,7 @@ public sealed class GroupManagementPolicyTests
 
     [TestMethod]
     [DataRow(ProtocolKind.OneBotV12)]
+    [DataRow(ProtocolKind.Discord)]
     [DataRow(ProtocolKind.Feishu)]
     public void OwnerCanRemoveMembersWhenProtocolHasNoQqModerationControls(ProtocolKind protocol)
     {

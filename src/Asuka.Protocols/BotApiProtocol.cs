@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Http;
 namespace Asuka.Protocols;
 
 /// <summary>Shared account, token lifetime and conversation access for the REST and gateway simulators.</summary>
-public abstract class BotApiProtocol : IProtocolImplementation
+public abstract partial class BotApiProtocol : IProtocolImplementation
 {
     private readonly object _tokenLock = new();
     private string? _issuedToken;
@@ -49,9 +49,6 @@ public abstract class BotApiProtocol : IProtocolImplementation
 
     internal abstract Task HandleHttpAsync(HttpContext context, CancellationToken token);
     public abstract Task<IReadOnlyList<OutboundFrame>> EncodeAsync(DomainEvent domainEvent, CancellationToken cancellationToken = default);
-    internal abstract Task HandleGatewayAsync(HttpContext context, CancellationToken token);
-    internal abstract Task DeliverAsync(OutboundFrame frame, CancellationToken token);
-    internal abstract void ResetSession();
     protected abstract bool Authorized(string? authorization);
 
     protected static bool SecretEquals(string? actual, string expected) =>
@@ -148,7 +145,13 @@ public abstract class BotApiProtocol : IProtocolImplementation
             501 => "Unsupported operation",
             _ => "Request failed",
         };
-        var payload = new JsonObject { ["code"] = status, [Kind == ProtocolKind.Feishu ? "msg" : "message"] = message };
+        var code = Kind == ProtocolKind.Discord ? status switch
+        {
+            400 or 415 => 50035,
+            403 => 50013,
+            _ => status,
+        } : status;
+        var payload = new JsonObject { ["code"] = code, [Kind == ProtocolKind.Feishu ? "msg" : "message"] = message };
         return WriteJsonAsync(context, payload, status, token);
     }
 }

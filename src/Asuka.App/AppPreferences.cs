@@ -47,6 +47,7 @@ public sealed record AppPreferences
         var endpoint = $"http://{host}:{port}";
         return protocol switch
         {
+            ProtocolKind.Discord => $"REST base: {endpoint}/api/v10 · Gateway discovery: GET /gateway/bot",
             ProtocolKind.Feishu => $"API base: {endpoint} · Token: POST /open-apis/auth/v3/tenant_access_token/internal · Long connection: POST /callback/ws/endpoint",
             _ => throw new ArgumentOutOfRangeException(nameof(protocol)),
         };

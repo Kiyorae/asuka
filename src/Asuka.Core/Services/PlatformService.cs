@@ -38,7 +38,7 @@ public sealed partial class PlatformService : IAsyncDisposable
 {
     private readonly SemaphoreSlim _mutationGate = new(1, 1);
     private readonly object _stateSync = new();
-    private readonly Dictionary<string, Channel<DomainEvent>> _subscribers = [];
+    private readonly Dictionary<string, (Channel<DomainEvent> Channel, bool IncludeOwnMembership)> _subscribers = [];
     private readonly HashSet<string> _registeredBots = new(StringComparer.Ordinal);
     private bool _echoesSelfEvents;
     private volatile bool _disposed;
@@ -80,8 +80,11 @@ public sealed partial class PlatformService : IAsyncDisposable
         }
     }
 
+    public IAsyncEnumerable<DomainEvent> Events(CancellationToken cancellationToken = default) =>
+        Events(includeOwnMembership: false, cancellationToken);
+
     public async IAsyncEnumerable<DomainEvent> Events(
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        bool includeOwnMembership, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var token = IdGenerator.RequestId();
@@ -94,7 +97,7 @@ public sealed partial class PlatformService : IAsyncDisposable
         lock (_stateSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            _subscribers.Add(token, channel);
+            _subscribers.Add(token, (channel, includeOwnMembership));
         }
 
         try
@@ -899,7 +902,7 @@ public sealed partial class PlatformService : IAsyncDisposable
             List<ChannelWriter<DomainEvent>> writers;
             lock (_stateSync)
             {
-                writers = _subscribers.Values.Select(channel => channel.Writer).ToList();
+                writers = _subscribers.Values.Select(subscription => subscription.Channel.Writer).ToList();
                 _subscribers.Clear();
                 _registeredBots.Clear();
                 _botPresence.Clear();
@@ -1089,14 +1092,25 @@ public sealed partial class PlatformService : IAsyncDisposable
         ChannelWriter<DomainEvent>[] writers;
         lock (_stateSync)
         {
-            if (domainEvent.Payload is not BotPresenceChangedEvent
-                && ((origin == domainEvent.SelfId && !_echoesSelfEvents)
-                    || _botPresence.GetValueOrDefault(domainEvent.SelfId) is { IsOnline: false }))
+            var subscribers = _subscribers.Values.AsEnumerable();
+            if (domainEvent.Payload is not BotPresenceChangedEvent)
             {
-                return;
+                if (_botPresence.GetValueOrDefault(domainEvent.SelfId) is { IsOnline: false }) return;
+                if (origin == domainEvent.SelfId && !_echoesSelfEvents)
+                {
+                    var memberId = domainEvent.Payload switch
+                    {
+                        GroupMemberAddedEvent joined => joined.Change.UserId,
+                        GroupMemberRemovedEvent left => left.Change.UserId,
+                        GroupDisbandedEvent disband => disband.OperatorId,
+                        _ => null,
+                    };
+                    if (memberId != domainEvent.SelfId) return;
+                    subscribers = subscribers.Where(subscription => subscription.IncludeOwnMembership);
+                }
             }
 
-            writers = _subscribers.Values.Select(channel => channel.Writer).ToArray();
+            writers = subscribers.Select(subscription => subscription.Channel.Writer).ToArray();
         }
 
         foreach (var writer in writers)

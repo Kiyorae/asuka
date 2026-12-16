@@ -6,7 +6,7 @@ namespace Asuka.Protocols;
 public sealed record ProtocolCapabilities(ProtocolKind Protocol)
 {
     public bool IsBotApi => Protocol.IsBotApi();
-    public bool Reactions => Protocol == ProtocolKind.Milky;
+    public bool Reactions => Protocol is ProtocolKind.Milky or ProtocolKind.Discord;
     // Event simulation is available even when the protocol has no corresponding bot action.
     public bool GroupNudgeEvents => Protocol is ProtocolKind.Milky or ProtocolKind.OneBotV11;
     public bool Nudges => GroupNudgeEvents;
@@ -34,7 +34,10 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
     public bool CacheCleanup => Protocol == ProtocolKind.OneBotV11;
     public bool ImplementationRestart => Protocol == ProtocolKind.OneBotV11;
     public bool SupportsAnonymous(ChatScene scene) => AnonymousMessages && scene == ChatScene.Group;
-    public bool SupportsReactions(ChatScene scene) => scene == ChatScene.Group && Reactions;
+    public bool SupportsReactions(ChatScene scene) => Reactions && scene == ChatScene.Group
+        || Protocol == ProtocolKind.Discord && scene == ChatScene.Friend;
+    public bool SupportsReactions(ChatScene scene, string reactionType) => SupportsReactions(scene)
+        && (Protocol == ProtocolKind.Discord ? reactionType == DiscordReaction.StorageType : reactionType is "face" or "emoji");
     public bool SupportsNudges(ChatScene scene) => scene == ChatScene.Group && GroupNudgeEvents
         || scene == ChatScene.Friend && Protocol == ProtocolKind.Milky;
     public bool SupportsSharedFileUploads(ChatScene scene) => scene == ChatScene.Group && GroupFileUploadEvents
@@ -56,7 +59,7 @@ public sealed record ProtocolCapabilities(ProtocolKind Protocol)
     public static ProtocolCapabilities For(ProtocolKind protocol) => protocol switch
     {
         ProtocolKind.OneBotV11 or ProtocolKind.OneBotV12 or ProtocolKind.Milky
-            or ProtocolKind.Feishu => new(protocol),
+            or ProtocolKind.Discord or ProtocolKind.Feishu => new(protocol),
         _ => throw new ArgumentOutOfRangeException(nameof(protocol)),
     };
 }

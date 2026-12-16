@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Milky', 'OneBot11', 'OneBot12', 'Feishu')] [string] $Protocol = 'Milky',
+    [ValidateSet('Milky', 'OneBot11', 'OneBot12', 'Discord', 'Feishu')] [string] $Protocol = 'Milky',
     [ValidateRange(1, 30)] [double] $IntervalSeconds = 3,
     [switch] $NoBuild
 )

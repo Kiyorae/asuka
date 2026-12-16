@@ -32,6 +32,7 @@ internal sealed record DemoLaunchOptions(bool Enabled = false, ProtocolKind Prot
                     "milky" => ProtocolKind.Milky,
                     "onebot11" or "v11" => ProtocolKind.OneBotV11,
                     "onebot12" or "v12" => ProtocolKind.OneBotV12,
+                    "discord" => ProtocolKind.Discord,
                     "feishu" => ProtocolKind.Feishu,
                     _ => throw new ArgumentException("Unknown --demo-protocol."),
                 };
@@ -54,6 +55,7 @@ internal sealed record DemoLaunchOptions(bool Enabled = false, ProtocolKind Prot
             ProtocolKind.Milky => "milky",
             ProtocolKind.OneBotV11 => "onebot11",
             ProtocolKind.OneBotV12 => "onebot12",
+            ProtocolKind.Discord => "discord",
             ProtocolKind.Feishu => "feishu",
             _ => throw new ArgumentException("Unknown demo protocol."),
         };
