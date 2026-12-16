@@ -71,6 +71,7 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             TextWrapping="Wrap" />
                         <TextBox x:Name="ApplicationIdBox" Header="Application ID" PlaceholderText="Defaults to the bot account ID" Visibility="Collapsed" />
+                        <ToggleSwitch x:Name="QqGuildSwitch" Header="QQ conversation events" OnContent="Guild channels and DMs" OffContent="Groups and C2C" Visibility="Collapsed" />
                         <PasswordBox
                             x:Name="TokenBox"
                             Header="Access token"

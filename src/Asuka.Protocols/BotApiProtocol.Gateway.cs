@@ -12,6 +12,7 @@ public abstract partial class BotApiProtocol
     private const int GatewayReplayLimit = 128;
     private const int GatewaySessionLimit = 64;
     private const long DiscordIntentMask = (1 << 17) - 1 | (3 << 20) | (3 << 24);
+    private const long QqIntentMask = 3 | (3 << 9) | (1 << 12) | (3 << 18) | (127 << 24);
     private readonly object _gatewayLock = new();
     private readonly Dictionary<string, GatewaySession> _gatewaySessions = [];
     private readonly HashSet<GatewayPeer> _gatewayPeers = [];
@@ -101,7 +102,7 @@ public abstract partial class BotApiProtocol
             {
                 lock (_gatewayLock)
                 {
-                    var signOut = socket.CloseStatus is
+                    var signOut = Kind == ProtocolKind.Discord && socket.CloseStatus is
                         WebSocketCloseStatus.NormalClosure or WebSocketCloseStatus.EndpointUnavailable;
                     DetachGatewayPeer(peer, signOut);
                 }
@@ -174,13 +175,13 @@ public abstract partial class BotApiProtocol
                     await peer.Output.Writer.WriteAsync(HeartbeatAck, token).ConfigureAwait(false);
                     continue;
                 case 2 or 6 when data is JsonObject body && peer.Session is null && GatewayString(body["token"]) is { } credential
-                    && (Authorized(credential) || Authorized("Bot " + credential)):
+                    && (Authorized(credential) || (Kind == ProtocolKind.Discord && Authorized("Bot " + credential))):
                     if (opcode == 2
                         ? await IdentifyGatewayAsync(peer, body, token).ConfigureAwait(false)
                         : ResumeGateway(peer, body))
                         continue;
                     break;
-                case 3 or 4 or 8:
+                case 3 or 4 or 8 when Kind == ProtocolKind.Discord:
                     lock (_gatewayLock)
                     {
                         if (peer.Session is { HighestOffered: > 0 }) continue;
@@ -205,7 +206,8 @@ public abstract partial class BotApiProtocol
 
     private async Task<bool> IdentifyGatewayAsync(GatewayPeer peer, JsonObject data, CancellationToken token)
     {
-        if (GatewayInteger(data["intents"]) is not { } intents || (intents & ~DiscordIntentMask) != 0
+        var mask = Kind == ProtocolKind.Discord ? DiscordIntentMask : QqIntentMask;
+        if (GatewayInteger(data["intents"]) is not { } intents || (intents & ~mask) != 0
             || (data.ContainsKey("shard") && (data["shard"] is not JsonArray { Count: 2 } shard
                 || GatewayInteger(shard[0]) != 0 || GatewayInteger(shard[1]) != 1))
             || (data.ContainsKey("compress") && data["compress"]?.GetValueKind() != JsonValueKind.False)
@@ -242,20 +244,28 @@ public abstract partial class BotApiProtocol
                 ["discriminator"] = "0"
             },
         };
-        var groups = await Platform.Store.GetGroupsContainingAsync(SelfId, token).ConfigureAwait(false);
-        ready["v"] = 10;
-        ready["resume_gateway_url"] = GatewayUrl;
-        ready["application"] = new JsonObject { ["id"] = ApplicationId, ["flags"] = 0 };
-        ready["guilds"] = new JsonArray(groups.Select(g => new JsonObject { ["id"] = g.Id, ["unavailable"] = true }).ToArray());
-        await SendInitialAsync("READY", ready).ConfigureAwait(false);
-        if ((intents & 1) != 0 && this is DiscordBotProtocol discord)
+        if (Kind == ProtocolKind.Discord)
         {
-            foreach (var group in groups)
+            var groups = await Platform.Store.GetGroupsContainingAsync(SelfId, token).ConfigureAwait(false);
+            ready["v"] = 10;
+            ready["resume_gateway_url"] = GatewayUrl;
+            ready["application"] = new JsonObject { ["id"] = ApplicationId, ["flags"] = 0 };
+            ready["guilds"] = new JsonArray(groups.Select(g => new JsonObject { ["id"] = g.Id, ["unavailable"] = true }).ToArray());
+            await SendInitialAsync("READY", ready).ConfigureAwait(false);
+            if ((intents & 1) != 0 && this is DiscordBotProtocol discord)
             {
-                var guild = await discord.GetGuildAsync(group.Id, token).ConfigureAwait(false);
-                FilterInitialGuild(guild, intents);
-                await SendInitialAsync("GUILD_CREATE", guild).ConfigureAwait(false);
+                foreach (var group in groups)
+                {
+                    var guild = await discord.GetGuildAsync(group.Id, token).ConfigureAwait(false);
+                    FilterInitialGuild(guild, intents);
+                    await SendInitialAsync("GUILD_CREATE", guild).ConfigureAwait(false);
+                }
             }
+        }
+        else
+        {
+            ready["version"] = 1;
+            await SendInitialAsync("READY", ready).ConfigureAwait(false);
         }
         lock (_gatewayLock)
         {
@@ -363,19 +373,34 @@ public abstract partial class BotApiProtocol
     {
         var data = payload["d"] as JsonObject;
         bool guild = data?["guild_id"] is not null;
+        var discord = Kind == ProtocolKind.Discord;
         var bit = name switch
         {
             "GUILD_CREATE" or "GUILD_UPDATE" or "GUILD_DELETE" or "CHANNEL_CREATE" or "CHANNEL_UPDATE" or "CHANNEL_DELETE" => 0,
             "GUILD_MEMBER_ADD" or "GUILD_MEMBER_UPDATE" or "GUILD_MEMBER_REMOVE" => 1,
-            "MESSAGE_CREATE" or "MESSAGE_DELETE" or "MESSAGE_UPDATE" or "MESSAGE_DELETE_BULK" => guild ? 9 : 12,
-            "MESSAGE_REACTION_ADD" or "MESSAGE_REACTION_REMOVE" or "MESSAGE_REACTION_REMOVE_ALL" or "MESSAGE_REACTION_REMOVE_EMOJI" => guild ? 10 : 13,
-            "TYPING_START" => guild ? 11 : 14,
-            "MESSAGE_POLL_VOTE_ADD" or "MESSAGE_POLL_VOTE_REMOVE" => guild ? 24 : 25,
+            "MESSAGE_CREATE" or "MESSAGE_DELETE" => discord && !guild ? 12 : 9,
+            "MESSAGE_REACTION_ADD" or "MESSAGE_REACTION_REMOVE" => discord && !guild ? 13 : 10,
+            _ when discord => name switch
+            {
+                "MESSAGE_UPDATE" or "MESSAGE_DELETE_BULK" => guild ? 9 : 12,
+                "MESSAGE_REACTION_REMOVE_ALL" or "MESSAGE_REACTION_REMOVE_EMOJI" => guild ? 10 : 13,
+                "TYPING_START" => guild ? 11 : 14,
+                "MESSAGE_POLL_VOTE_ADD" or "MESSAGE_POLL_VOTE_REMOVE" => guild ? 24 : 25,
+                _ => -1,
+            },
+            "DIRECT_MESSAGE_CREATE" or "DIRECT_MESSAGE_DELETE" => 12,
+            "GROUP_MEMBER_ADD" or "GROUP_MEMBER_REMOVE" => 24,
+            "C2C_MESSAGE_CREATE" or "GROUP_AT_MESSAGE_CREATE" or "FRIEND_ADD" or "FRIEND_DEL" or "C2C_MSG_REJECT"
+                or "C2C_MSG_RECEIVE" or "GROUP_ADD_ROBOT" or "GROUP_DEL_ROBOT" or "GROUP_MSG_REJECT" or "GROUP_MSG_RECEIVE" => 25,
+            "INTERACTION_CREATE" => 26,
+            "MESSAGE_AUDIT_PASS" or "MESSAGE_AUDIT_REJECT" => 27,
+            "AT_MESSAGE_CREATE" or "PUBLIC_MESSAGE_DELETE" => 30,
             _ => -1,
         };
-        var unconditional = name == "INTERACTION_CREATE"
-            || (name == "GUILD_MEMBER_UPDATE" && GatewayString((data?["user"] as JsonObject)?["id"]) == SelfId);
+        var unconditional = discord && (name == "INTERACTION_CREATE"
+            || (name == "GUILD_MEMBER_UPDATE" && GatewayString((data?["user"] as JsonObject)?["id"]) == SelfId));
         if (!unconditional && (bit < 0 || (intents & (1L << bit)) == 0)) return null;
+        if (!discord) return (JsonObject)payload.DeepClone();
 
         var body = payload["d"]?.DeepClone();
         if (body is JsonObject fields)

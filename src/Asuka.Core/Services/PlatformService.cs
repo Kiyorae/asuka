@@ -371,29 +371,15 @@ public sealed partial class PlatformService : IAsyncDisposable
         string operatorId,
         TimeSpan duration,
         CancellationToken cancellationToken = default) =>
-        MutateAsync(
-            async token =>
-            {
-                var member = await Store.GetMemberAsync(groupId, userId, token).ConfigureAwait(false)
-                    ?? throw NotAMember(groupId, userId);
-                await RequireAuthorityAsync(userId, groupId, operatorId, "mute a member", token).ConfigureAwait(false);
-                var effectiveDuration = duration > TimeSpan.Zero ? duration : TimeSpan.Zero;
-                DateTimeOffset? until = effectiveDuration > TimeSpan.Zero
-                    ? DateTimeOffset.UtcNow + effectiveDuration
-                    : null;
-                await Store.SaveAsync(member with { MutedUntil = until }, token).ConfigureAwait(false);
-                await PublishToGroupBotsAsync(
-                    groupId,
-                    new GroupMutedEvent(new GroupMute(
-                        groupId,
-                        userId,
-                        operatorId,
-                        effectiveDuration > TimeSpan.Zero,
-                        effectiveDuration)),
-                    operatorId,
-                    CancellationToken.None).ConfigureAwait(false);
-            },
-            cancellationToken);
+        MutateAsync(async token =>
+        {
+            var effectiveDuration = duration > TimeSpan.Zero ? duration : TimeSpan.Zero;
+            var until = effectiveDuration > TimeSpan.Zero ? DateTimeOffset.UtcNow + effectiveDuration : (DateTimeOffset?)null;
+            var recipients = await Store.ModerateMembersAsync(groupId, operatorId, AsukaStore.MemberModeration.NativeMute,
+                [new MemberMuteUpdate(userId, until)], RegisteredBotIds(), token).ConfigureAwait(false);
+            PublishToRecipients(recipients, new GroupMutedEvent(new GroupMute(
+                groupId, userId, operatorId, until.HasValue, effectiveDuration)), operatorId);
+        }, cancellationToken);
 
     public Task MuteMemberAsync(
         string groupId,
@@ -420,23 +406,21 @@ public sealed partial class PlatformService : IAsyncDisposable
         string operatorId,
         bool muted,
         CancellationToken cancellationToken = default) =>
+        SetWholeMuteRuleAsync(groupId, operatorId, muted, null, cancellationToken);
+
+    public Task SetWholeMuteUntilAsync(string groupId, string operatorId, DateTimeOffset? until, CancellationToken cancellationToken = default) =>
+        SetWholeMuteRuleAsync(groupId, operatorId, until.HasValue, until, cancellationToken);
+
+    private Task SetWholeMuteRuleAsync(string groupId, string operatorId, bool enabled, DateTimeOffset? until, CancellationToken cancellationToken) =>
         MutateAsync(
             async token =>
             {
-                var group = await Store.GetGroupAsync(groupId, token).ConfigureAwait(false)
-                    ?? throw GroupNotFound(groupId);
-                var actor = await Store.GetMemberAsync(groupId, operatorId, token).ConfigureAwait(false);
-                if (actor is null || actor.Role <= GroupRole.Member)
-                {
-                    throw NotPermitted("Administrator privileges are required to change group-wide mute");
-                }
-
-                await Store.SaveAsync(group with { WholeMuted = muted }, token).ConfigureAwait(false);
-                await PublishToGroupBotsAsync(
-                    groupId,
-                    new GroupMutedEvent(new GroupMute(groupId, null, operatorId, muted)),
-                    operatorId,
-                    CancellationToken.None).ConfigureAwait(false);
+                var muted = Group.IsWholeMuteActive(enabled, until);
+                var recipients = await Store.SetWholeMuteAsync(groupId, operatorId, muted, muted ? until : null,
+                    RegisteredBotIds(), token).ConfigureAwait(false);
+                PublishToRecipients(recipients,
+                    new GroupMutedEvent(new GroupMute(groupId, null, operatorId, muted, until - DateTimeOffset.UtcNow)),
+                    operatorId);
             },
             cancellationToken);
 

@@ -8,6 +8,15 @@ namespace Asuka.Tests.Protocols;
 public sealed class ProtocolCapabilitiesTests
 {
     [TestMethod]
+    public void QqOfficialRequestControlsOfferOnlyGroupJoins()
+    {
+        var capabilities = ProtocolCapabilities.For(ProtocolKind.QqOfficial);
+        Assert.IsTrue(capabilities.Requests);
+        foreach (var kind in Enum.GetValues<RequestKind>())
+            Assert.AreEqual(kind == RequestKind.GroupJoin, capabilities.SupportsRequest(kind));
+    }
+
+    [TestMethod]
     public void MaintenanceFollowsOneBot11OfficialActions()
     {
         foreach (var protocol in Enum.GetValues<ProtocolKind>())

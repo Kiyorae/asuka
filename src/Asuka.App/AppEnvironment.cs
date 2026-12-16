@@ -369,6 +369,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
                 HeartbeatIntervalMilliseconds = Preferences.HeartbeatIntervalMilliseconds,
             },
             ProtocolKind.Milky => new MilkyProtocol(BotPersona.Id, Platform, Media),
+            ProtocolKind.QqOfficial => new QqOfficialBotProtocol(BotPersona.Id, Platform, settings),
             ProtocolKind.Discord => new DiscordBotProtocol(BotPersona.Id, Platform, settings),
             ProtocolKind.Feishu => new FeishuBotProtocol(BotPersona.Id, Platform, settings),
             _ => throw new InvalidOperationException("Unsupported protocol selection."),
@@ -592,6 +593,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         if (BotPersona?.Id != request.SelfId) throw new InvalidOperationException("The bot account for this request changed.");
+        if (!Capabilities.SupportsRequest(request.Kind)) throw new InvalidOperationException("The selected protocol cannot resolve this request.");
         return Platform.ResolveRequestAsync(request.Flag, approve, reason, expectedSelfId: request.SelfId,
             expectedRequestId: request.Id, cancellationToken: cancellationToken);
     }
@@ -893,7 +895,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
                 Replace(Personas, users.Select(user => new PersonaItem(user)));
                 Replace(Groups, groups);
                 Replace(Conversations, chatItems);
-                Replace(PendingRequests, pendingRequests.Select(request => new PendingRequestItem(
+                Replace(PendingRequests, pendingRequests.Where(request => Capabilities.SupportsRequest(request.Kind)).Select(request => new PendingRequestItem(
                     request,
                     userMap.GetValueOrDefault(request.RequesterId),
                     request.GroupId is null ? null : groupMap.GetValueOrDefault(request.GroupId),

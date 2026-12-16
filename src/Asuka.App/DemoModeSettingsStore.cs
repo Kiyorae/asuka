@@ -61,6 +61,7 @@ internal sealed class DemoModeSettingsStore
                     nameof(ProtocolKind.Milky) => ProtocolKind.Milky,
                     nameof(ProtocolKind.OneBotV11) => ProtocolKind.OneBotV11,
                     nameof(ProtocolKind.OneBotV12) => ProtocolKind.OneBotV12,
+                    nameof(ProtocolKind.QqOfficial) => ProtocolKind.QqOfficial,
                     nameof(ProtocolKind.Discord) => ProtocolKind.Discord,
                     nameof(ProtocolKind.Feishu) => ProtocolKind.Feishu,
                     _ => throw InvalidSettings(),

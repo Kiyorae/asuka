@@ -89,7 +89,15 @@ public sealed record Group
     public string Intro { get; init; }
     public int Level { get; init; }
     public int MaxMemberCount { get; init; }
-    public bool WholeMuted { get; init; }
+    internal bool WholeMuteEnabled { get; private init; }
+    public DateTimeOffset? WholeMutedUntil { get; init; }
+    public bool WholeMuted
+    {
+        get => IsWholeMuteActive(WholeMuteEnabled, WholeMutedUntil);
+        init => WholeMuteEnabled = value;
+    }
+    internal static bool IsWholeMuteActive(bool enabled, DateTimeOffset? until) =>
+        enabled && (until is null || until > DateTimeOffset.UtcNow);
     public bool AnonymousEnabled { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
 }

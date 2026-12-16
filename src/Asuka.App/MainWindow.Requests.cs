@@ -52,7 +52,8 @@ public sealed partial class MainWindow
         try
         {
             var selfId = _environment.BotPersona?.Id ?? throw new InvalidOperationException("No bot account is selected.");
-            var records = await _environment.Store.GetRequestsAsync(selfId);
+            var records = (await _environment.Store.GetRequestsAsync(selfId))
+                .Where(record => _environment.Capabilities.SupportsRequest(record.Kind)).ToArray();
             if (_environment.BotPersona?.Id != selfId) throw new InvalidOperationException("The bot account changed.");
             var users = _environment.Personas.ToDictionary(persona => persona.Id, persona => persona.User, StringComparer.Ordinal);
             var groups = _environment.Groups.ToDictionary(group => group.Id, StringComparer.Ordinal);
