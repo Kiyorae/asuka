@@ -2,6 +2,8 @@
 
 Asuka is a native Windows app for developing and debugging chat bots. Connect your bot framework to a local endpoint, send messages as simulated users, and inspect the events and API calls as they happen. You can create groups and manage their members in the same workspace.
 
+![Asuka for Windows in demo mode, showing a Milky group chat with an image, a quoted bot reply, and the Members button](docs/asuka-windows.png)
+
 ## Download
 
 Windows 11 24H2 or later is required. Successful CI runs publish unsigned MSIX development builds for x64 and ARM64. Open the run for the commit you want and download the artifact for your architecture. [Windows builds](https://github.com/Kiyorae/asuka/actions/workflows/ci.yml?query=branch%3Amain)
