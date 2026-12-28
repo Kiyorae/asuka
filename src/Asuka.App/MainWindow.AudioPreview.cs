@@ -183,6 +183,7 @@ public sealed partial class MainWindow
             ReleasePlayer();
             _status.Text = $"Audio could not be played: {message}";
             _play.Content = "↻ Retry audio";
+            AutomationProperties.SetName(_play, $"Retry audio {_asset.Name}");
             _play.Visibility = Visibility.Visible;
             UpdateButtons();
             if (error is not null) _owner._environment.ReportError("Audio playback failed", error);
@@ -230,6 +231,7 @@ public sealed partial class MainWindow
             ReleasePlayer();
             _busy = false;
             _play.Content = "▶ Play audio";
+            AutomationProperties.SetName(_play, $"Play audio {_asset.Name}");
             _play.Visibility = Visibility.Visible;
             _status.Text = _asset.Name;
             UpdateButtons();

@@ -14,10 +14,24 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
 {
     private readonly string _name;
     private readonly Action<Exception> _failed;
-    private readonly Button _playPause = new() { Width = 34, Height = 34, Padding = new Thickness(4), Visibility = Visibility.Collapsed };
-    private readonly Button _mute = new() { Width = 34, Height = 34, Padding = new Thickness(4), Visibility = Visibility.Collapsed };
+    private readonly Button _playPause = new() { Width = 34, Height = 34, Padding = new Thickness(4) };
+    private readonly Button _mute = new() { Width = 34, Height = 34, Padding = new Thickness(4) };
     private readonly SymbolIcon _playPauseIcon = new(Symbol.Play);
     private readonly SymbolIcon _muteIcon = new(Symbol.Volume);
+    private readonly Button _back = new() { Content = "−10", Height = 34, Padding = new Thickness(6, 0, 6, 0) };
+    private readonly Button _forward = new() { Content = "+10", Height = 34, Padding = new Thickness(6, 0, 6, 0) };
+    private readonly Slider _volume = new()
+    {
+        Minimum = 0,
+        Maximum = 100,
+        StepFrequency = 1,
+        SmallChange = 1,
+        LargeChange = 10,
+        Width = 96,
+        Height = 34,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+    private readonly Grid _transport = new() { ColumnSpacing = 6, Visibility = Visibility.Collapsed };
     private readonly Slider _position = new()
     {
         Minimum = 0,
@@ -58,24 +72,44 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
     {
         _name = name;
         _failed = failed;
-        View = new Grid { ColumnSpacing = 6, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
-        View.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        View.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        View.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        View.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(_position, 1);
-        Grid.SetColumn(_time, 2);
-        Grid.SetColumn(_mute, 3);
-        View.Children.Add(_playPause);
-        View.Children.Add(_position);
-        View.Children.Add(_time);
-        View.Children.Add(_mute);
+        View = new Grid { MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
+        View.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        View.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var playback = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        playback.Children.Add(_playPause);
+        playback.Children.Add(_back);
+        playback.Children.Add(_forward);
+        _transport.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _transport.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _transport.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_mute, 1);
+        Grid.SetColumn(_volume, 2);
+        _transport.Children.Add(playback);
+        _transport.Children.Add(_mute);
+        _transport.Children.Add(_volume);
+        var timeline = new Grid { ColumnSpacing = 6 };
+        timeline.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        timeline.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(_time, 1);
+        timeline.Children.Add(_position);
+        timeline.Children.Add(_time);
+        Grid.SetRow(timeline, 1);
+        View.Children.Add(_transport);
+        View.Children.Add(timeline);
+        AutomationProperties.SetName(_back, $"Skip back 10 seconds in {name}");
+        AutomationProperties.SetName(_forward, $"Skip forward 10 seconds in {name}");
+        AutomationProperties.SetName(_volume, $"Volume for {name} in percent");
+        ToolTipService.SetToolTip(_back, "Skip back 10 seconds");
+        ToolTipService.SetToolTip(_forward, "Skip forward 10 seconds");
+        ToolTipService.SetToolTip(_volume, "Volume (%)");
         AutomationProperties.SetName(_position, $"Playback position for {name}");
         AutomationProperties.SetHelpText(_position, "Seeking becomes available when the media has opened and its duration is known.");
-        AutomationProperties.SetName(_time, $"Elapsed and total time for {name}");
         _playPause.Content = _playPauseIcon;
         _mute.Content = _muteIcon;
         _playPause.Click += PlayPauseClicked;
+        _back.Click += SkipClicked;
+        _forward.Click += SkipClicked;
+        _volume.ValueChanged += VolumeChanged;
         _mute.Click += MuteClicked;
         _position.ValueChanged += PositionChanged;
         // Slider/Thumb handle their own pointer events. Observe handled events too
@@ -109,7 +143,7 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
         _session.NaturalDurationChanged += SessionChanged;
         _session.SeekableRangesChanged += SessionChanged;
         _session.SeekCompleted += SeekCompleted;
-        _playPause.Visibility = _mute.Visibility = Visibility.Visible;
+        _transport.Visibility = Visibility.Visible;
         Refresh();
         if (_loaded && !_disposed && ReferenceEquals(_player, player)) _timer.Start();
     }
@@ -137,8 +171,7 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
         }
         catch (COMException) { }
         catch (ObjectDisposedException) { }
-        _playPause.Visibility = _mute.Visibility = Visibility.Collapsed;
-        _playPause.IsEnabled = _mute.IsEnabled = false;
+        _transport.Visibility = Visibility.Collapsed;
         ResetPosition();
     }
 
@@ -207,7 +240,8 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
             var nativePosition = _session.Position;
             if (_ended && state == MediaPlaybackState.Playing && knownDuration
                 && (duration - nativePosition).TotalMilliseconds > Math.Min(100, duration.TotalMilliseconds / 10)) _ended = false;
-            _playPause.IsEnabled = _mute.IsEnabled = ready;
+            _playPause.IsEnabled = _mute.IsEnabled = _volume.IsEnabled = ready;
+            _back.IsEnabled = _forward.IsEnabled = seekable;
             _playPauseIcon.Symbol = playing && !_ended ? Symbol.Pause : Symbol.Play;
             var playbackAction = playing && !_ended ? "Pause" : _ended ? "Replay" : "Play";
             AutomationProperties.SetName(_playPause, $"{playbackAction} {_name}");
@@ -219,6 +253,7 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
             _updating = true;
             try
             {
+                _volume.Value = Math.Round(_player.Volume * 100);
                 _position.Maximum = knownDuration ? duration.TotalSeconds : 1;
                 if (knownDuration)
                 {
@@ -251,7 +286,14 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
     {
         var precise = duration is { TotalSeconds: < 1 };
         var position = elapsed ?? TimeSpan.FromSeconds(Math.Max(0, _position.Value));
-        _time.Text = $"{FormatTime(position < TimeSpan.Zero ? TimeSpan.Zero : position, precise)} / {(duration is { } total ? FormatTime(total, precise) : "--:--")}";
+        var current = FormatTime(position < TimeSpan.Zero ? TimeSpan.Zero : position, precise);
+        var length = duration is { } total ? FormatTime(total, precise) : "--:--";
+        var display = $"{current} / {length}";
+        if (_time.Text == display && !string.IsNullOrEmpty(AutomationProperties.GetName(_time))) return;
+        _time.Text = display;
+        AutomationProperties.SetName(_time, duration is null
+            ? $"{current} elapsed for {_name}, duration unknown"
+            : $"{current} of {length} for {_name}");
     }
 
     private static string FormatTime(TimeSpan time, bool precise)
@@ -282,6 +324,25 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
             Refresh();
         }
         catch (Exception error) when (error is COMException or ObjectDisposedException or InvalidOperationException) { _failed(error); }
+    }
+
+    private void SkipClicked(object sender, RoutedEventArgs args)
+    {
+        if (_scrubbing || !_position.IsEnabled) return;
+        var target = Math.Clamp(_position.Value + (ReferenceEquals(sender, _back) ? -10 : 10), 0, _position.Maximum);
+        if (target != _position.Value) SeekTo(target);
+    }
+
+    private void VolumeChanged(object sender, RangeBaseValueChangedEventArgs args)
+    {
+        if (_updating || _player is null || !_volume.IsEnabled) return;
+        try
+        {
+            _player.Volume = args.NewValue / 100;
+            if (args.NewValue > 0) _player.IsMuted = false;
+            Refresh();
+        }
+        catch (Exception error) when (error is COMException or ObjectDisposedException) { _failed(error); }
     }
 
     private void MuteClicked(object sender, RoutedEventArgs args)
@@ -337,7 +398,7 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
     private void ResetPosition()
     {
         _updating = true;
-        try { _position.IsEnabled = false; _position.Maximum = 1; _position.Value = 0; _time.Text = "0:00 / --:--"; }
+        try { _position.IsEnabled = false; _position.Maximum = 1; _position.Value = 0; UpdateTime(null); }
         finally { _updating = false; }
     }
 
@@ -350,6 +411,9 @@ internal sealed class InlineMediaPlaybackControls : IDisposable
         View.Loaded -= Loaded;
         View.Unloaded -= Unloaded;
         _playPause.Click -= PlayPauseClicked;
+        _back.Click -= SkipClicked;
+        _forward.Click -= SkipClicked;
+        _volume.ValueChanged -= VolumeChanged;
         _mute.Click -= MuteClicked;
         _position.ValueChanged -= PositionChanged;
         _position.RemoveHandler(UIElement.PointerPressedEvent, _pressedHandler);

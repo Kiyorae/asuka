@@ -432,6 +432,7 @@ public sealed partial class MainWindow
             ReleasePlayer();
             _status.Text = $"Video could not be played: {message} Try again, open it externally, or save the original file.";
             _play.Content = "↻ Retry video";
+            AutomationProperties.SetName(_play, $"Retry video {_video.Asset.Name}");
             _play.Visibility = Visibility.Visible;
             UpdateButtons();
             if (error is not null) _owner._environment.ReportError("Video playback failed", error);
@@ -577,6 +578,7 @@ public sealed partial class MainWindow
             _placeholder.Visibility = Visibility.Visible;
             _busy = false;
             _play.Content = "▶ Play video";
+            AutomationProperties.SetName(_play, $"Play video {_video.Asset.Name}");
             _play.Visibility = Visibility.Visible;
             _status.Text = _video.Asset.Name;
             UpdateButtons();
