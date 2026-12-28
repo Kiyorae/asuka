@@ -60,6 +60,17 @@ Reports are always redacted on the device. Error reports include the exception t
 - Simulated users, bot accounts, conversations, and groups. [Domain model](docs/DOMAIN.md)
 - WinUI, SQLite, and the protocol and event boundaries. [Architecture](docs/ARCHITECTURE.md)
 
+## Sponsor
+
+<a href="https://sentry.io/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/sentry-light.svg">
+    <img src="docs/sentry-dark.svg" width="168" alt="Sentry">
+  </picture>
+</a>
+
+Thanks to Sentry for providing error monitoring for Asuka through its Open-Source Sponsorship Plan.
+
 ## License and acknowledgements
 
 Asuka is licensed under [AGPL-3.0-or-later](LICENSE). Dependencies retain their own terms. See the [third-party notices](licenses/README.md) and [resolved NuGet inventory](licenses/PACKAGES.md). Installed builds include the same notices under **Settings → About → Components and licenses → Open notices**.
