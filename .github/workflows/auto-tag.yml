@@ -1,0 +1,84 @@
+name: Auto tag
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  tag:
+    name: Tag a version increase on main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      release_tag: ${{ steps.create.outputs.release_tag }}
+    steps:
+      # Do not run checked-out project code with a write token.
+      - name: Compare versions and create an annotated tag
+        id: create
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $repo = "repos/$env:GITHUB_REPOSITORY"
+          function Read-Version([string] $sha) {
+            if ($sha -cnotmatch '^[a-f0-9]{40}$') { throw 'Invalid commit SHA.' }
+            $content = gh api "$repo/contents/Directory.Build.props?ref=$sha" --jq '.content'
+            $xml = [xml][Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($content -join '')))
+            $values = @($xml.Project.PropertyGroup.AsukaVersion)
+            if ($values.Count -ne 1 -or $values[0] -cnotmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){3}$') {
+              throw "Expected a four-part AsukaVersion at $sha."
+            }
+            $version = [version]$values[0]
+            if (($values[0].Split('.') | ForEach-Object { [int]$_ } | Measure-Object -Maximum).Maximum -gt 65535) {
+              throw 'Version component exceeds the MSIX limit.'
+            }
+            return $version
+          }
+
+          if ($env:BEFORE -eq ('0' * 40)) { return }
+          $previous = Read-Version $env:BEFORE
+          $current = Read-Version $env:GITHUB_SHA
+          if ($current -eq $previous) { Write-Host "Version $current unchanged."; return }
+          if ($current -lt $previous) { throw "Version decreased from $previous to $current." }
+
+          $tag = "v$current"
+          $head = gh api "$repo/git/ref/heads/main" --jq '.object.sha'
+          if ($head -ne $env:GITHUB_SHA) {
+            $status = gh api "$repo/compare/$env:GITHUB_SHA...$head" --jq '.status'
+            if ($status -ne 'ahead') { throw 'The validated commit is no longer on main.' }
+            if ((Read-Version $head) -ne $current) { Write-Host 'A newer version superseded this run.'; return }
+          }
+          $refs = @(gh api "$repo/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if ($refs -ccontains "refs/tags/$tag") {
+            $existing = gh api "$repo/commits/refs/tags/$tag" --jq '.sha'
+            if ($existing -ne $env:GITHUB_SHA) { throw "Tag $tag already points elsewhere." }
+            Write-Host "$tag already exists. Use Release to retry publication."
+            return
+          }
+          $object = gh api --method POST "$repo/git/tags" -f "tag=$tag" -f "message=Asuka $tag" -f "object=$env:GITHUB_SHA" -f type=commit --jq '.sha'
+          gh api --method POST "$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$object" --silent
+          "release_tag=$tag" >> $env:GITHUB_OUTPUT
+
+  dispatch:
+    name: Start Release for the tagged commit
+    needs: tag
+    if: needs.tag.outputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release explicitly for a GITHUB_TOKEN tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.release_tag }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f release_tag="$TAG" -f source_sha="$GITHUB_SHA"

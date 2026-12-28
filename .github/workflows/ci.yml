@@ -184,3 +184,11 @@ jobs:
         run: |
           echo "Checks: $CHECKS, development packages: $PACKAGES"
           [[ "$CHECKS" == success && "$PACKAGES" == success ]]
+
+  auto-tag:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.windows.result == 'success'
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/auto-tag.yml
