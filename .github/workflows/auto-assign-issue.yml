@@ -1,0 +1,24 @@
+name: Auto Assign Issue
+
+on:
+  issues:
+    types:
+      - opened
+
+permissions: {}
+
+jobs:
+  assign:
+    name: Assign new issue
+    if: github.event.issue.assignee == null
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Assign issue to BalconyJH
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: gh issue edit "$ISSUE_NUMBER" --add-assignee BalconyJH
