@@ -58,4 +58,14 @@
       <AppxManifest Include="$(_ManifestDir)Package.appxmanifest" />
     </ItemGroup>
   </Target>
+  <!-- WinUI copies compiled XAML to the build output but omits it from unpackaged publish. -->
+  <Target Name="PublishPortableXaml" AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(WindowsPackageType)' == 'None'">
+    <ItemGroup>
+      <_PortableXaml Include="$(TargetDir)*.xbf" />
+      <ResolvedFileToPublish Include="@(_PortableXaml)" CopyToPublishDirectory="PreserveNewest">
+        <RelativePath>%(_PortableXaml.Filename)%(_PortableXaml.Extension)</RelativePath>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>
