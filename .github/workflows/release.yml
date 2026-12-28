@@ -95,73 +95,82 @@ jobs:
           "source_sha=$sourceSha" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
 
-  package:
-    name: Build unsigned Windows release archives
+  checks:
+    name: Verify tagged source
     needs: validate
     runs-on: windows-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.validate.outputs.source_sha }}
 
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: ./.github/actions/windows-dotnet
         with:
-          dotnet-version: 10.0.x
+          profile: solution-x64
+          restore-only: 'true'
 
-      - name: Run quality checks
-        shell: pwsh
-        run: ./scripts/check.ps1
+      - name: Verify source and dependency notices
+        run: |
+          ./scripts/check.ps1
+          ./scripts/update-license-inventory.ps1 -Check
 
-      - name: Package x64 and ARM64 archives
-        shell: pwsh
+  package:
+    name: Build release archive (${{ matrix.platform }}, ${{ matrix.format }})
+    needs: validate
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [x64, ARM64]
+        format: [msix, portable]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.source_sha }}
+
+      - uses: ./.github/actions/windows-dotnet
+        with:
+          profile: app-${{ matrix.platform }}
+          restore-only: ${{ matrix.format == 'portable' }}
+
+      - name: Build and verify unsigned archive
         env:
           VERSION: ${{ needs.validate.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          PACKAGE_FORMAT: ${{ matrix.format }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $output = Join-Path $PWD 'dist'
-          New-Item -ItemType Directory -Path $output -ErrorAction Stop | Out-Null
-
-          ./scripts/package-release.ps1 -Platform x64 -Configuration Release -Version $env:VERSION -OutputDirectory $output
-          ./scripts/package-release.ps1 -Platform ARM64 -Configuration Release -Version $env:VERSION -OutputDirectory $output
-
-          $expectedNames = @(
-            "Asuka-v$env:VERSION-windows-x64-unsigned.zip",
-            "Asuka-v$env:VERSION-windows-arm64-unsigned.zip"
-          )
-          $archives = @(Get-ChildItem -LiteralPath $output -File -Filter '*.zip' | Sort-Object Name)
-          $unexpected = @($archives.Name | Where-Object { $_ -notin $expectedNames })
-          $missing = @($expectedNames | Where-Object { $_ -notin $archives.Name })
-          if ($archives.Count -ne 2 -or $unexpected.Count -ne 0 -or $missing.Count -ne 0) {
-            throw "Release archives are not exact (missing: $($missing -join ', '); unexpected: $($unexpected -join ', '))."
+          if ($env:PACKAGE_FORMAT -eq 'portable') {
+            ./scripts/package-portable.ps1 -Platform $env:PLATFORM -OutputDirectory dist
+            $suffix = 'portable'
+          } else {
+            ./scripts/package-release.ps1 -Platform $env:PLATFORM -Configuration Release -Version $env:VERSION -OutputDirectory dist
+            $suffix = 'unsigned'
           }
-
-          $checksumLines = foreach ($archive in $archives) {
-            $hash = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($archive.Name)"
-          }
-          [IO.File]::WriteAllText(
-            (Join-Path $output 'SHA256SUMS'),
-            ($checksumLines -join "`n") + "`n",
-            [Text.UTF8Encoding]::new($false)
-          )
+          $name = "Asuka-v$env:VERSION-windows-$($env:PLATFORM.ToLowerInvariant())-$suffix.zip"
+          $archives = @(Get-ChildItem -LiteralPath dist -File -Filter '*.zip')
+          if ($archives.Count -ne 1 -or $archives[0].Name -cne $name) { throw "Expected only $name." }
+          $hash = (Get-FileHash $archives[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$PWD/dist/$name.sha256", "$hash  $name`n")
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-assets-${{ needs.validate.outputs.version }}
+          name: release-assets-${{ needs.validate.outputs.version }}-${{ matrix.platform }}-${{ matrix.format }}
           path: |
             dist/*.zip
-            dist/SHA256SUMS
+            dist/*.zip.sha256
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
   publish:
     name: Publish GitHub Release
     needs:
       - validate
+      - checks
       - package
     runs-on: ubuntu-latest
     environment:
@@ -187,8 +196,9 @@ jobs:
 
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-assets-${{ needs.validate.outputs.version }}
-          path: dist
+          pattern: release-assets-${{ needs.validate.outputs.version }}-*
+          merge-multiple: true
+          path: incoming
 
       - name: Verify release assets
         shell: bash
@@ -196,11 +206,14 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
-          expected=(
-            "Asuka-v${VERSION}-windows-x64-unsigned.zip"
-            "Asuka-v${VERSION}-windows-arm64-unsigned.zip"
-            "SHA256SUMS"
-          )
+          mkdir dist
+          archives=(Asuka-v"${VERSION}"-windows-{x64,arm64}-{unsigned,portable}.zip)
+          for file in "${archives[@]}"; do
+            mv "incoming/$file" dist/
+            (cd dist && sha256sum --text "$file") | cmp - "incoming/$file.sha256"
+            cat "incoming/$file.sha256" >> dist/SHA256SUMS
+          done
+          expected=("${archives[@]}" SHA256SUMS)
           mapfile -t actual < <(find dist -maxdepth 1 -type f -printf '%f\n' | sort)
           mapfile -t wanted < <(printf '%s\n' "${expected[@]}" | sort)
           diff -u <(printf '%s\n' "${wanted[@]}") <(printf '%s\n' "${actual[@]}")
@@ -267,7 +280,8 @@ jobs:
               '.draft == false and .immutable == true and .prerelease == false and .tag_name == $tag and .name == $title and .author.login == "github-actions[bot]"' \
               <<<"$published_json" >/dev/null || return 1
             jq -j '.body' <<<"$published_json" > published-release-notes.md || return 1
-            cmp --silent release-notes.md published-release-notes.md || return 1
+            # Allow GitHub to normalize CRLF and final newlines without ignoring content.
+            [[ "$(tr -d '\r' < release-notes.md)" == "$(tr -d '\r' < published-release-notes.md)" ]] || return 1
 
             local -a published_names
             mapfile -t published_names < <(jq -r '.assets[].name' <<<"$published_json" | sort)
@@ -306,9 +320,18 @@ jobs:
             cat <<'EOF'
           This release contains unsigned Windows 11 24H2 preview/testing packages for x64 and ARM64.
 
-          Download the ZIP for your architecture, verify it against the release `SHA256SUMS`, extract the complete archive, and read `README-Windows.txt`. Installation requires an elevated Administrator PowerShell session. These packages use Windows `AllowUnsigned`, have no publisher signature or SmartScreen reputation, and intentionally use an identity different from future signed releases. They are not a production distribution channel.
+          Choose your architecture and verify the ZIP against `SHA256SUMS` before extracting it.
+
+          - **Portable** (`-portable.zip`) — extract the entire folder and open `Asuka.exe`. No installation is required.
+          - **MSIX** (`-unsigned.zip`) — follow `README-Windows.txt` in Administrator PowerShell. These packages use Windows `AllowUnsigned` and a separate development identity.
+
+          Neither format has a trusted publisher signature. Windows may display a SmartScreen warning.
           EOF
           } > release-notes.md
+          echo >> release-notes.md
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="$RELEASE_TAG" -f target_commitish="$SOURCE_SHA" --jq '.body' >> release-notes.md
+
           mapfile -t local_names < <(find dist -maxdepth 1 -type f -printf '%f\n' | sort)
 
           if release_json="$(gh api \

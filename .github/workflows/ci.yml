@@ -73,12 +73,14 @@ jobs:
           retention-days: 7
 
   development-packages:
-    name: Unsigned development package (${{ matrix.platform }})
+    name: Unsigned development package (${{ matrix.platform }}, ${{ matrix.format }})
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        platform: [x64, ARM64]
+        format: [msix, portable]
         include:
           - platform: x64
             architecture: x64
@@ -92,8 +94,38 @@ jobs:
       - uses: ./.github/actions/windows-dotnet
         with:
           profile: app-${{ matrix.platform }}
+          restore-only: ${{ matrix.format == 'portable' }}
+
+      - name: Build and verify portable ZIP
+        if: matrix.format == 'portable'
+        id: portable
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          ./scripts/package-portable.ps1 -Platform $env:PLATFORM -OutputDirectory dist
+          $archives = @(Get-ChildItem dist -File -Filter '*-portable.zip')
+          if ($archives.Count -ne 1) { throw 'Expected exactly one portable ZIP.' }
+          $archive = $archives[0]
+          "path=$($archive.FullName)" >> $env:GITHUB_OUTPUT
+          @(
+            "### $($archive.Name)"
+            "Source commit: $env:GITHUB_SHA"
+            "SHA-256: $((Get-FileHash $archive.FullName).Hash)"
+            ''
+            'Unsigned preview for Windows 11 24H2 or later. Extract the entire ZIP and run Asuka.exe.'
+          ) >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload portable ZIP without wrapping it in another ZIP
+        if: matrix.format == 'portable'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ steps.portable.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build and prepare the exact unsigned development package
+        if: matrix.format == 'msix'
         id: package
         shell: pwsh
         env:
@@ -127,6 +159,7 @@ jobs:
           ) >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload unsigned development package
+        if: matrix.format == 'msix'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: Asuka-windows-${{ matrix.architecture }}-unsigned-dev-${{ github.run_number }}
@@ -144,7 +177,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require all checks and both development packages
+      - name: Require all checks and all four development packages
         env:
           CHECKS: ${{ needs.checks.result }}
           PACKAGES: ${{ needs.development-packages.result }}
