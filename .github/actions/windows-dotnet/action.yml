@@ -1,0 +1,46 @@
+name: Set up Windows .NET and NuGet cache
+description: Install the SDK and cache restored packages outside the checkout.
+inputs:
+  profile:
+    description: Dependency graph and target architecture
+    required: true
+  restore-only:
+    description: Let another parallel job populate this profile
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Isolate NuGet packages from the runner image
+      shell: pwsh
+      run: '"NUGET_PACKAGES=$env:RUNNER_TEMP/nuget-packages" >> $env:GITHUB_ENV'
+
+    # The solution build and ARM64 package populate caches shared by parallel readers.
+    - name: Compute dependency cache key
+      id: nuget
+      shell: pwsh
+      env:
+        PREFIX: nuget-v1-${{ runner.os }}-${{ inputs.profile }}-
+        HASH: ${{ hashFiles('global.json', 'Directory.*.props', 'Directory.*.targets', 'NuGet.config', 'src/**/*.csproj', 'tests/**/*.csproj', '**/packages.lock.json') }}
+      run: |
+        "key=$env:PREFIX$env:HASH" >> $env:GITHUB_OUTPUT
+        "prefix=$env:PREFIX" >> $env:GITHUB_OUTPUT
+
+    - name: Restore shared NuGet packages
+      if: inputs.restore-only == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nuget-packages
+        key: ${{ steps.nuget.outputs.key }}
+        restore-keys: ${{ steps.nuget.outputs.prefix }}
+
+    - name: Cache NuGet packages
+      if: inputs.restore-only != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nuget-packages
+        key: ${{ steps.nuget.outputs.key }}
+        restore-keys: ${{ steps.nuget.outputs.prefix }}

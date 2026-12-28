@@ -8,48 +8,63 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  windows:
-    name: Validate Windows source
+  checks:
+    name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Source quality, task: quality, profile: solution-x64 }
+          - { name: Debug build (x64), task: debug, profile: solution-x64 }
+          - { name: Release build (ARM64), task: arm64, profile: app-ARM64 }
+          - { name: Tests (x64), task: test, profile: tests-x64 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: ./.github/actions/windows-dotnet
         with:
-          dotnet-version: 10.0.x
-
-      - name: Restore
-        run: dotnet restore Asuka.slnx -p:Platform=x64
+          profile: ${{ matrix.profile }}
+          restore-only: ${{ matrix.task == 'quality' || matrix.task == 'arm64' }}
 
       - name: Reject browser-engine application code
-        shell: pwsh
+        if: matrix.task == 'quality'
         run: ./scripts/check-native-ui.ps1
 
+      - name: Restore solution
+        if: matrix.task == 'quality' || matrix.task == 'debug'
+        run: dotnet restore Asuka.slnx -p:Platform=x64
+
+      - name: Check third-party license inventory
+        if: matrix.task == 'quality'
+        run: ./scripts/update-license-inventory.ps1 -Check
+
       - name: Format
+        if: matrix.task == 'quality'
         run: dotnet format Asuka.slnx --verify-no-changes --no-restore
 
-      - name: Build ARM64
-        shell: pwsh
-        run: |
-          dotnet restore src/Asuka.App/Asuka.App.csproj -p:Platform=ARM64 -p:Configuration=Release
-          if ($LASTEXITCODE -ne 0) { throw 'ARM64 restore failed.' }
-          dotnet build src/Asuka.App/Asuka.App.csproj --configuration Release --no-restore -p:Platform=ARM64 -nodeReuse:false
-          if ($LASTEXITCODE -ne 0) { throw 'ARM64 build failed.' }
-          dotnet restore Asuka.slnx -p:Platform=x64
-          if ($LASTEXITCODE -ne 0) { throw 'x64 restore failed after ARM64 validation.' }
-
-      - name: Build
+      - name: Build solution
+        if: matrix.task == 'debug'
         run: dotnet build Asuka.slnx --no-restore -p:Platform=x64
 
-      - name: Test
-        run: dotnet test tests/Asuka.Tests/Asuka.Tests.csproj --no-build --no-restore -p:Platform=x64 --logger trx --results-directory artifacts/test-results/ci
+      - name: Cross-compile ARM64
+        if: matrix.task == 'arm64'
+        run: dotnet build src/Asuka.App/Asuka.App.csproj --configuration Release -p:Platform=ARM64 -nodeReuse:false
+
+      - name: Build and run tests independently of WinUI
+        if: matrix.task == 'test'
+        run: dotnet test tests/Asuka.Tests/Asuka.Tests.csproj -p:Platform=x64 --logger trx --results-directory artifacts/test-results/ci
 
       - name: Preserve test results
-        if: always()
+        if: always() && matrix.task == 'test'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: test-results-${{ github.run_number }}
@@ -59,7 +74,6 @@ jobs:
 
   development-packages:
     name: Unsigned development package (${{ matrix.platform }})
-    needs: windows
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -75,9 +89,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: ./.github/actions/windows-dotnet
         with:
-          dotnet-version: 10.0.x
+          profile: app-${{ matrix.platform }}
 
       - name: Build and prepare the exact unsigned development package
         id: package
@@ -121,3 +135,19 @@ jobs:
           include-hidden-files: false
           compression-level: 0
           retention-days: 14
+
+  windows:
+    name: Validate Windows source
+    if: always()
+    needs: [checks, development-packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all checks and both development packages
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          PACKAGES: ${{ needs.development-packages.result }}
+        run: |
+          echo "Checks: $CHECKS, development packages: $PACKAGES"
+          [[ "$CHECKS" == success && "$PACKAGES" == success ]]
