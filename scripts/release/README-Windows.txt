@@ -64,3 +64,6 @@ License
 -------
 Asuka is distributed under GNU AGPL version 3 or any later version
 (SPDX: AGPL-3.0-or-later). See LICENSE for the complete terms.
+Third-party terms are in the licenses folder inside the MSIX. In Asuka,
+open Settings > About > Components and licenses > Open notices.
+Review the Windows App SDK Section 3 distribution terms before redistribution.

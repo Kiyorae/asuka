@@ -35,6 +35,9 @@
     <Content Include="Assets\*.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Asuka.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Showcase\*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\licenses\*.txt;..\..\licenses\*.md"
+             Link="licenses\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Asuka.Core/Asuka.Core.csproj" />

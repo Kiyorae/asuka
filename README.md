@@ -37,6 +37,8 @@ Open **MCP → MCP settings** in the title bar, enable the local server and choo
 
 Install the .NET SDK selected by `global.json`, Windows SDK 10.0.26100, and the Visual Studio C++ build tools. Open `Asuka.slnx`, select `Asuka.App`, and run the **Asuka (Unpackaged)** profile with **Debug | x64**. [.NET SDK configuration](global.json)
 
+The app uses Windows App SDK `2.7.2` (Stable). The activity log uses a virtualized WinUI ListView with sortable, resizable columns.
+
 Run the repository checks with `./scripts/check.ps1`. To explore the app with sample conversations in a separate workspace, run `./scripts/run-demo.ps1`.
 
 In demo mode, **Protocol inspector**, **Activity logs** and the inline console show locally encoded outbound events for playback and manual messages. Switching protocols changes the encoder for subsequent events. No bot listener, gateway delivery or webhook is started for the preview.
@@ -58,4 +60,10 @@ Reports are always redacted on the device. Error reports include the exception t
 - Simulated users, bot accounts, conversations, and groups. [Domain model](docs/DOMAIN.md)
 - WinUI, SQLite, and the protocol and event boundaries. [Architecture](docs/ARCHITECTURE.md)
 
-Asuka was inspired by Matcha, and Rei for macOS served as a reference for the newer bot protocol integrations. Asuka is licensed under AGPL-3.0-or-later. [Matcha](https://github.com/A-kirami/matcha) · [Rei](https://github.com/Kiyorae/rei) · [License](LICENSE)
+## License and acknowledgements
+
+Asuka is licensed under [AGPL-3.0-or-later](LICENSE). Dependencies retain their own terms. See the [third-party notices](licenses/README.md) and [resolved NuGet inventory](licenses/PACKAGES.md). Installed builds include the same notices under **Settings → About → Components and licenses → Open notices**.
+
+Review the [Windows App SDK distribution terms](licenses/WindowsAppSDK-LICENSE.txt) before publishing builds.
+
+[Matcha](https://github.com/A-kirami/matcha) inspired Asuka. [Rei for macOS](https://github.com/Kiyorae/rei) served as a reference for bot protocol integrations and diagnostics.

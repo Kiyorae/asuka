@@ -100,6 +100,8 @@ Built from commit SOURCE_COMMIT; package version PACKAGE_VERSION.
 Source: https://github.com/SOURCE_REPOSITORY/tree/SOURCE_COMMIT
 Repository: https://github.com/SOURCE_REPOSITORY
 Asuka is licensed under AGPL-3.0-or-later; see the included LICENSE.
+The MSIX contains third-party terms in licenses/README.md. Review the
+Windows App SDK Section 3 distribution terms before redistribution.
 This CI artifact is for developer preview/testing on Windows 11 24H2
 (build 26100) or newer. Choose x64 for Intel/AMD Windows or arm64 for ARM Windows.
 The application and its .NET/Windows App SDK runtimes are self-contained.

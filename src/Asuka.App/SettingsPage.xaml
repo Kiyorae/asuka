@@ -324,11 +324,16 @@
                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                                 <TextBlock Text="Asuka for Windows" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock x:Name="VersionText" Style="{StaticResource SettingHint}" />
+                                <HyperlinkButton Content="GNU AGPL 3.0 or later" Margin="-12,0,0,0"
+                                                 NavigateUri="https://www.gnu.org/licenses/agpl-3.0.html" />
                             </StackPanel>
                         </Grid>
                     </Border>
                     <controls:SettingsExpander Header="Components and licenses" x:Name="LicensesExpander">
                         <controls:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8A5;" FontSize="18" /></controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Content>
+                            <Button Content="Open notices" Click="OpenNotices_Click" />
+                        </controls:SettingsExpander.Content>
                         <controls:SettingsExpander.ItemTemplate>
                             <DataTemplate x:DataType="local:ComponentLicense">
                                 <controls:SettingsCard Header="{x:Bind DisplayName}" Description="{x:Bind LicenseName}">

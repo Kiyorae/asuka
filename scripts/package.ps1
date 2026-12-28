@@ -97,6 +97,10 @@ function Test-PackagedShowcase([string] $PackagePath) {
 
 function Test-SelfContainedMsix([string] $MsixPath, [bool] $ExpectUnsignedInstallable) {
     $entries = Get-PackageEntries $MsixPath
+    if ($entries -notcontains 'LICENSE') { Fail 'Asuka license is missing' }
+    foreach ($notice in Get-ChildItem -LiteralPath (Join-Path $repositoryRoot 'licenses') -File) {
+        if ($entries -notcontains "licenses/$($notice.Name)") { Fail "missing license file $($notice.Name)" }
+    }
     [xml]$manifest = Read-ZipEntryText $MsixPath 'AppxManifest.xml'
     $manager = [System.Xml.XmlNamespaceManager]::new($manifest.NameTable)
     $manager.AddNamespace('f', 'http://schemas.microsoft.com/appx/manifest/foundation/windows10')
@@ -152,6 +156,8 @@ try {
     Copy-SourceTree 'Asuka.Mcp'
     Copy-SourceTree 'Asuka.Protocols'
     Copy-SourceTree 'Asuka.App'
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination $outputRoot
+    Copy-Item -LiteralPath (Join-Path $repositoryRoot 'licenses') -Destination $outputRoot -Recurse
     # Protocols resolves ../../native and ../../scripts relative to the staged
     # project. Stage the pinned source too, so every fresh package builds it.
     $nativeDestination = Join-Path $outputRoot 'native\Asuka.SilkDecoder'

@@ -17,6 +17,26 @@ public sealed partial class SettingsPage
     private bool _aboutInitialized;
     private bool _aboutLogoPlaying;
 
+    private async void OpenNotices_Click(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(
+                Path.Combine(AppContext.BaseDirectory, "licenses"));
+            if (!await Windows.System.Launcher.LaunchFolderAsync(folder))
+                throw new InvalidOperationException("Windows could not open the notices folder.");
+        }
+        catch (Exception error)
+        {
+            if (_disposed) return;
+            ValidationInfoBar.Title = "Could not open third-party notices";
+            ValidationInfoBar.Message = "Expand Components and licenses to view the online links.";
+            ValidationInfoBar.Severity = Microsoft.UI.Xaml.Controls.InfoBarSeverity.Error;
+            ValidationInfoBar.IsOpen = true;
+            _environment?.ReportError("Opening third-party notices failed", error);
+        }
+    }
+
     /// <summary>Installs the About card's interactions and immutable license list.</summary>
     public void InitializeAbout()
     {
