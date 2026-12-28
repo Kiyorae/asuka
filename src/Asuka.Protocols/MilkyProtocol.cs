@@ -7,7 +7,7 @@ namespace Asuka.Protocols;
 
 public sealed partial class MilkyProtocol : IProtocolImplementation
 {
-    private const string CurrentVersion = "0.1.0.1";
+    private static readonly string CurrentVersion = typeof(MilkyProtocol).Assembly.GetName().Version!.ToString();
     private static readonly FrozenSet<string> ApiNames = new[]
     {
         "get_login_info", "get_impl_info", "get_user_profile", "get_friend_list", "get_friend_info",

@@ -44,4 +44,18 @@
     <ProjectReference Include="../Asuka.Mcp/Asuka.Mcp.csproj" />
     <ProjectReference Include="../Asuka.Protocols/Asuka.Protocols.csproj" />
   </ItemGroup>
+  <!-- Keep inputs separate from the Windows App SDK Manifests folder where WinRT registrations are merged. -->
+  <Target Name="StampAsukaManifests" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <_ManifestDir>$(IntermediateOutputPath)AsukaVersioned\</_ManifestDir>
+      <ApplicationManifest>$(_ManifestDir)app.manifest</ApplicationManifest>
+    </PropertyGroup>
+    <Copy SourceFiles="app.manifest;Package.appxmanifest" DestinationFolder="$(_ManifestDir)" />
+    <XmlPoke XmlInputPath="$(ApplicationManifest)" Query="/*/*[local-name()='assemblyIdentity']/@version" Value="$(AsukaVersion)" />
+    <XmlPoke XmlInputPath="$(_ManifestDir)Package.appxmanifest" Query="/*/*[local-name()='Identity']/@Version" Value="$(AsukaVersion)" />
+    <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
+      <AppxManifest Remove="@(AppxManifest)" />
+      <AppxManifest Include="$(_ManifestDir)Package.appxmanifest" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -8,7 +8,7 @@ param(
 
     [ValidatePattern('^(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})$')]
     [ValidateScript({ @($_ -split '\.' | ForEach-Object { [uint32]::Parse($_) -le 65535 }) -notcontains $false })]
-    [string] $Version = '0.1.0.1',
+    [string] $Version,
 
     [string] $OutputDirectory = 'artifacts/release'
 )
@@ -113,6 +113,7 @@ $propsText = [IO.File]::ReadAllText($propsPath)
 $versionMatches = [regex]::Matches($propsText, '<AsukaVersion>\s*([^<\s]+)\s*</AsukaVersion>')
 if ($versionMatches.Count -ne 1) { Fail 'Directory.Build.props must contain exactly one AsukaVersion element' }
 $declaredVersion = $versionMatches[0].Groups[1].Value
+if (!$PSBoundParameters.ContainsKey('Version')) { $Version = $declaredVersion }
 if ($declaredVersion -cne $Version) {
     Fail "requested Version '$Version' does not match Directory.Build.props AsukaVersion '$declaredVersion'"
 }
@@ -140,8 +141,11 @@ try {
 
     # package.ps1 owns its own isolated MSIX build output. Its returned record is
     # the only accepted source package for this release invocation.
-    $packageOutput = @(& $packageScript -Platform $Platform -Configuration $Configuration -PackageVersion $Version -UnsignedInstallable)
-    $packageRecords = @($packageOutput | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['Package'] })
+    $packageRecords = @(& $packageScript -Platform $Platform -Configuration $Configuration -PackageVersion $Version -UnsignedInstallable |
+        ForEach-Object {
+            if ($null -ne $_ -and $null -ne $_.PSObject.Properties['Package']) { $_ }
+            else { Write-Host $_ }
+        })
     if ($packageRecords.Count -ne 1) { Fail "package.ps1 returned $($packageRecords.Count) package records; expected exactly one" }
     $packageRecord = $packageRecords[0]
     if ($packageRecord.Platform -cne $Platform -or $packageRecord.Configuration -cne $Configuration -or $packageRecord.Version -cne $Version -or -not $packageRecord.UnsignedInstallable) {

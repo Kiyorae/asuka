@@ -4,13 +4,16 @@ param(
     [ValidateSet('Debug', 'Release')] [string] $Configuration = 'Release',
     [ValidatePattern('^(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})\.(?:0|[1-9][0-9]{0,4})$')]
     [ValidateScript({ @($_ -split '\.' | ForEach-Object { [uint32]::Parse($_) -le 65535 }) -notcontains $false })]
-    [string] $PackageVersion = '0.1.0.1',
+    [string] $PackageVersion,
     [ValidatePattern('^[0-9A-Fa-f]{40,64}$')] [string] $CertificateThumbprint,
     [switch] $UnsignedInstallable
 )
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$declaredVersion = ([xml](Get-Content (Join-Path $repositoryRoot 'Directory.Build.props') -Raw)).Project.PropertyGroup.AsukaVersion
+if (!$PSBoundParameters.ContainsKey('PackageVersion')) { $PackageVersion = $declaredVersion }
+if ($PackageVersion -cne $declaredVersion) { throw 'PackageVersion must match AsukaVersion.' }
 $timestamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
 $nonce = [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $outputRoot = Join-Path $repositoryRoot ("artifacts\msix\runs\{0}-{1}-{2}-{3}" -f $Platform, $Configuration, $timestamp, $nonce)
@@ -35,65 +38,7 @@ function Copy-SourceTree([string] $Name) {
     if ($LASTEXITCODE -gt 7) { Fail "could not stage project '$Name' (robocopy exit code $LASTEXITCODE)" }
 }
 
-function Get-PackageEntries([string] $PackagePath) {
-    Add-Type -AssemblyName System.IO.Compression
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
-    try { return @($archive.Entries | ForEach-Object { $_.FullName }) }
-    finally { $archive.Dispose() }
-}
-
-function Read-ZipEntryText([string] $PackagePath, [string] $EntryName) {
-    Add-Type -AssemblyName System.IO.Compression
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
-    try {
-        $entry = $archive.GetEntry($EntryName)
-        if ($null -eq $entry) { Fail "'$EntryName' was not found in $PackagePath" }
-        $reader = [System.IO.StreamReader]::new($entry.Open())
-        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
-    } finally { $archive.Dispose() }
-}
-
-function Test-PackagedSilkDecoder([string] $PackagePath) {
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
-    try {
-        $decoder = $archive.GetEntry('media/asuka-silk-decoder.exe')
-        if ($null -eq $decoder -or $decoder.Length -lt 64 -or $decoder.Length -gt 16MB) { Fail 'bundled SILK decoder is missing or invalid' }
-        if ($null -eq $archive.GetEntry('media/SILK-LICENSE.txt')) { Fail 'bundled SILK license is missing' }
-        $stream = $decoder.Open()
-        $buffer = [System.IO.MemoryStream]::new()
-        try { $stream.CopyTo($buffer); $bytes = $buffer.ToArray() }
-        finally { $stream.Dispose(); $buffer.Dispose() }
-        if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { Fail 'bundled SILK decoder has no DOS header' }
-        $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
-        if ($peOffset -lt 64 -or $peOffset -gt $bytes.Length - 6) { Fail 'bundled SILK decoder has an invalid PE offset' }
-        if ([BitConverter]::ToUInt32($bytes, $peOffset) -ne 0x4550) { Fail 'bundled SILK decoder has no PE signature' }
-        # The native helper uses x64, including Windows 11 ARM64 emulation.
-        if ([BitConverter]::ToUInt16($bytes, $peOffset + 4) -ne 0x8664) { Fail 'bundled SILK decoder is not the expected x64 executable' }
-    } finally { $archive.Dispose() }
-}
-
-function Test-PackagedShowcase([string] $PackagePath) {
-    $showcaseManifest = Read-ZipEntryText $PackagePath 'Assets/Showcase/manifest.json' | ConvertFrom-Json
-    $showcaseArchive = [System.IO.Compression.ZipFile]::OpenRead($PackagePath)
-    try {
-        foreach ($showcaseName in @('logo.png', 'logo-spin.gif', 'voice.wav', 'voice.silk', 'notes.txt', 'SILK-SDK-LICENSE.txt')) {
-            if ($null -eq $showcaseArchive.GetEntry("Assets/Showcase/$showcaseName")) { Fail "demo asset '$showcaseName' is missing" }
-        }
-        if ($null -eq $showcaseArchive.GetEntry('Assets/Showcase/logo-spin.webm') -and
-            $null -eq $showcaseArchive.GetEntry('Assets/Showcase/logo-spin.mp4')) { Fail 'demo video is missing' }
-        foreach ($showcaseProperty in $showcaseManifest.files.PSObject.Properties) {
-            $showcaseEntry = $showcaseArchive.GetEntry("Assets/Showcase/$($showcaseProperty.Name)")
-            if ($null -eq $showcaseEntry -or $showcaseEntry.Length -ne $showcaseProperty.Value.bytes) {
-                Fail "demo asset '$($showcaseProperty.Name)' has unexpected size"
-            }
-            $showcaseStream = $showcaseEntry.Open()
-            $showcaseHasher = [System.Security.Cryptography.SHA256]::Create()
-            try { $showcaseHash = [BitConverter]::ToString($showcaseHasher.ComputeHash($showcaseStream)).Replace('-', '').ToLowerInvariant() }
-            finally { $showcaseStream.Dispose(); $showcaseHasher.Dispose() }
-            if ($showcaseHash -cne $showcaseProperty.Value.sha256) { Fail "demo asset '$($showcaseProperty.Name)' has unexpected content" }
-        }
-    } finally { $showcaseArchive.Dispose() }
-}
+. (Join-Path $PSScriptRoot 'package-content.ps1')
 
 function Test-SelfContainedMsix([string] $MsixPath, [bool] $ExpectUnsignedInstallable) {
     $entries = Get-PackageEntries $MsixPath
@@ -128,6 +73,7 @@ function Test-SelfContainedMsix([string] $MsixPath, [bool] $ExpectUnsignedInstal
     foreach ($runtimeFile in @('coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll', 'System.Private.CoreLib.dll')) {
         if (-not ($entries | Where-Object { $_ -ieq $runtimeFile })) { Fail "self-contained runtime file '$runtimeFile' is missing" }
     }
+    Test-PackagedWinRT $MsixPath $PackageVersion
     Test-PackagedSilkDecoder $MsixPath
     Test-PackagedShowcase $MsixPath
     [pscustomobject]@{ Identity = $identity; EntryCount = $entries.Count; RuntimeConfig = $runtimeConfigs[0]; HasSignature = $hasSignature }
@@ -166,17 +112,14 @@ try {
     $stagedScripts = Join-Path $outputRoot 'scripts'
     New-Item -ItemType Directory -Path $stagedScripts | Out-Null
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'scripts\build-silk-decoder.ps1') -Destination $stagedScripts
-    $stagedManifestPath = Join-Path $stageRoot 'Asuka.App\Package.appxmanifest'
-    $stagedManifest = [System.IO.File]::ReadAllText($stagedManifestPath, [System.Text.Encoding]::UTF8)
-    $identityVersionPattern = '(<Identity\s+[\s\S]*?Version=")[^"]+(")'
-    if (-not [regex]::IsMatch($stagedManifest, $identityVersionPattern)) { Fail 'could not locate Identity Version in staged Package.appxmanifest' }
-    $updatedManifest = [regex]::Replace($stagedManifest, $identityVersionPattern, ('${1}' + $PackageVersion + '${2}'), 1)
     if ($UnsignedInstallable) {
+        $stagedManifestPath = Join-Path $stageRoot 'Asuka.App\Package.appxmanifest'
+        $updatedManifest = [System.IO.File]::ReadAllText($stagedManifestPath, [System.Text.Encoding]::UTF8)
         $publisherPattern = '(Publisher=")[^"]+(")'
         if (-not [regex]::IsMatch($updatedManifest, $publisherPattern)) { Fail 'could not locate Identity Publisher in staged Package.appxmanifest' }
         $updatedManifest = [regex]::Replace($updatedManifest, $publisherPattern, ('${1}' + $unsignedDevelopmentPublisher + '${2}'), 1)
+        [System.IO.File]::WriteAllText($stagedManifestPath, $updatedManifest, [System.Text.UTF8Encoding]::new($false))
     }
-    [System.IO.File]::WriteAllText($stagedManifestPath, $updatedManifest, [System.Text.UTF8Encoding]::new($false))
 
     $buildArguments = @(
         'build', $projectPath, '--configuration', $Configuration, ("-p:Platform={0}" -f $Platform),

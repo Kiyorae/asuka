@@ -7,7 +7,7 @@ namespace Asuka.Protocols;
 public sealed partial class OneBotProtocol : IProtocolImplementation
 {
     private const string ImplementationName = "asuka";
-    private const string CurrentVersion = "0.1.0.1";
+    private static readonly string CurrentVersion = typeof(OneBotProtocol).Assembly.GetName().Version!.ToString();
     private static readonly FrozenSet<string> V11Actions = new[]
     {
         "send_msg", "send_private_msg", "send_group_msg", "delete_msg", "get_msg", "get_forward_msg",

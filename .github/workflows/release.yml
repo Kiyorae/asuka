@@ -10,6 +10,10 @@ on:
         description: Existing vMAJOR.MINOR.BUILD.REVISION tag to publish
         required: true
         type: string
+      source_sha:
+        description: Expected commit from automatic tagging (optional for recovery)
+        required: false
+        type: string
 
 concurrency:
   group: release-${{ inputs.release_tag || github.ref_name }}
@@ -37,12 +41,13 @@ jobs:
         name: Verify tag and version declarations
         shell: pwsh
         env:
+          EXPECTED_SHA: ${{ inputs.source_sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
           $ErrorActionPreference = 'Stop'
 
-          if ($env:RELEASE_TAG -notmatch '^v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){3}$') {
+          if ($env:RELEASE_TAG -cnotmatch '^v(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){3}$') {
             throw "Release tag '$env:RELEASE_TAG' must use vMAJOR.MINOR.BUILD.REVISION without leading zeroes."
           }
 
@@ -63,37 +68,17 @@ jobs:
             throw "Directory.Build.props must declare exactly AsukaVersion '$version'."
           }
 
-          [xml] $packageManifest = Get-Content -LiteralPath src/Asuka.App/Package.appxmanifest -Raw
-          $packageVersion = [string] $packageManifest.Package.Identity.Version
-          [xml] $desktopManifest = Get-Content -LiteralPath src/Asuka.App/app.manifest -Raw
-          $desktopVersion = [string] $desktopManifest.assembly.assemblyIdentity.version
-          if ($packageVersion -cne $version -or $desktopVersion -cne $version) {
-            throw "Manifest versions must both equal '$version' (MSIX='$packageVersion', desktop='$desktopVersion')."
-          }
-
-          $protocolVersions = foreach ($path in @(
-            'src/Asuka.Protocols/OneBotProtocol.cs',
-            'src/Asuka.Protocols/MilkyProtocol.cs'
-          )) {
-            $match = [regex]::Match(
-              (Get-Content -LiteralPath $path -Raw),
-              'CurrentVersion\s*=\s*"(?<version>[^"]+)"',
-              [Text.RegularExpressions.RegexOptions]::CultureInvariant
-            )
-            if (-not $match.Success) { throw "Could not read CurrentVersion from '$path'." }
-            [pscustomobject]@{ Path = $path; Version = $match.Groups['version'].Value }
-          }
-          foreach ($protocol in $protocolVersions) {
-            if ($protocol.Version -cne $version) {
-              throw "Protocol version in '$($protocol.Path)' is '$($protocol.Version)', expected '$version'."
-            }
-          }
-
           & git show-ref --verify --quiet "refs/tags/$env:RELEASE_TAG"
           if ($LASTEXITCODE -ne 0) { throw "Tag '$env:RELEASE_TAG' does not exist in the repository." }
           $sourceSha = (& git rev-list -n 1 "$env:RELEASE_TAG" --).Trim()
           if ($LASTEXITCODE -ne 0 -or $sourceSha -notmatch '^[0-9a-f]{40}$') {
             throw "Could not resolve '$env:RELEASE_TAG' to a commit."
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:GITHUB_REF -cne "refs/heads/$env:DEFAULT_BRANCH") {
+            throw 'Dispatch Release from the default branch.'
+          }
+          if ($env:EXPECTED_SHA -and $env:EXPECTED_SHA -cne $sourceSha) {
+            throw 'The tag no longer matches the commit validated by CI.'
           }
           if ([string]::IsNullOrWhiteSpace($env:DEFAULT_BRANCH)) {
             throw 'The repository default branch could not be determined.'
