@@ -486,7 +486,6 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         if (IsShowcaseMode && _showcase is not null && _showcaseProtocol != preferences.Protocol)
         {
             await _showcase.ResetAsync(cancellationToken);
-            _showcaseProtocol = preferences.Protocol;
         }
         _chatSelectionVersion++;
         _isSelectingChat = false;
@@ -501,6 +500,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             preferences.PersonaId);
         var activePersona = selectedPersonas.Active;
         var botPersona = selectedPersonas.Bot;
+        if (IsShowcaseMode) await StopShowcaseTrafficAsync();
         Preferences = preferences with
         {
             ActiveUserId = activePersona.Id,
@@ -515,6 +515,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         Platform.SetRegisteredBot(botPersona.Id);
         await RestoreAccountCredentialsAsync(botPersona.Id, cancellationToken);
         Media.SetEndpoint(Preferences.Host, Preferences.Port, Preferences.AdvertisedHost);
+        if (IsShowcaseMode) await StartShowcaseTrafficAsync(cancellationToken);
         SelectedChat = null;
         SelectedChatTitle = "Choose a conversation";
         SelectedChatSubtitle = $"Sending as {activePersona.DisplayName}; bot account {botPersona.DisplayName}.";

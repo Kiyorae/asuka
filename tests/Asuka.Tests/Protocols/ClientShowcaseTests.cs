@@ -1,5 +1,6 @@
 using Asuka.Core;
 using Asuka.Protocols;
+using System.Threading.Channels;
 
 namespace Asuka.Tests.Protocols;
 
@@ -7,6 +8,65 @@ namespace Asuka.Tests.Protocols;
 public sealed class ClientShowcaseTests
 {
     private static readonly string[] ExpectedUserIds = ["91001", "91002", "91003"];
+
+    [TestMethod]
+    [DataRow(ProtocolKind.OneBotV11)]
+    [DataRow(ProtocolKind.OneBotV12)]
+    [DataRow(ProtocolKind.Milky)]
+    [DataRow(ProtocolKind.QqOfficial)]
+    [DataRow(ProtocolKind.Discord)]
+    [DataRow(ProtocolKind.Feishu)]
+    public async Task LocalPreviewEncodesPlaybackAndManualSendsWithoutOpeningATransport(ProtocolKind kind)
+    {
+        await using var fixture = new ProtocolTestFixture();
+        var demo = Create(fixture);
+        await demo.EnsureSeededAsync();
+        fixture.Platform.SetRegisteredBot(ClientShowcase.BotId);
+        fixture.Platform.SetEchoesSelfEvents(true);
+        // A preview must not bind the port, even when the selected transport normally owns it.
+        using var reserved = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        reserved.Start();
+        var settings = new ConnectionSettings
+        {
+            Port = (ushort)((System.Net.IPEndPoint)reserved.LocalEndpoint).Port,
+            Transport = kind.SelectTransport(TransportMode.WebSocketServer),
+        };
+        const string bot = ClientShowcase.BotId;
+        IProtocolImplementation implementation = kind switch
+        {
+            ProtocolKind.OneBotV11 => new OneBotProtocol(OneBotVersion.V11, bot, fixture.Platform, fixture.Media),
+            ProtocolKind.OneBotV12 => new OneBotProtocol(OneBotVersion.V12, bot, fixture.Platform, fixture.Media),
+            ProtocolKind.Milky => new MilkyProtocol(bot, fixture.Platform, fixture.Media),
+            ProtocolKind.QqOfficial => new QqOfficialBotProtocol(bot, fixture.Platform, settings),
+            ProtocolKind.Discord => new DiscordBotProtocol(bot, fixture.Platform, settings),
+            ProtocolKind.Feishu => new FeishuBotProtocol(bot, fixture.Platform, settings),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        await using var preview = new ProtocolSession(implementation, fixture.Platform, settings, fixture.Assets);
+        var traffic = Channel.CreateUnbounded<TrafficEntry>();
+        preview.TrafficObserved += (_, entry) => traffic.Writer.TryWrite(entry);
+        preview.OutboundDeliveryFailed += (_, error) => traffic.Writer.TryComplete(error);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var token = timeout.Token;
+        await preview.StartPreviewAsync(token);
+        Assert.AreEqual(SessionStateKind.Idle, preview.State.Kind);
+        await demo.StepAsync(kind, token);
+        await demo.StepAsync(kind, token);
+        var group = await traffic.Reader.ReadAsync(token);
+        var direct = await traffic.Reader.ReadAsync(token);
+        Assert.AreEqual(TrafficDirection.OutboundEvent, group.Direction);
+        Assert.AreEqual(TrafficDirection.OutboundEvent, direct.Direction);
+        Assert.AreNotEqual(group.Payload.ToJsonString(), direct.Payload.ToJsonString());
+
+        await fixture.Platform.SendMessageAsync(ChatScene.Group, ClientShowcase.GroupId, bot, bot,
+            [new TextSegment("manual-demo-message")], token);
+        var manual = await traffic.Reader.ReadAsync(token);
+        Assert.Contains("manual-demo-message", manual.Payload.ToJsonString());
+        await preview.StopAsync(token);
+        await fixture.Platform.SendMessageAsync(ChatScene.Group, ClientShowcase.GroupId, ClientShowcase.AliceId, bot,
+            [new TextSegment("after-stop")], token);
+        Assert.IsFalse(traffic.Reader.TryRead(out _));
+    }
 
     [TestMethod]
     public async Task SeedingUsesFixedIdentitiesTwoChatsAndIsIdempotent()

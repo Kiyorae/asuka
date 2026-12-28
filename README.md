@@ -35,6 +35,8 @@ Install the .NET SDK selected by `global.json`, Windows SDK 10.0.26100, and the 
 
 Run the repository checks with `./scripts/check.ps1`. To explore the app with sample conversations in a separate workspace, run `./scripts/run-demo.ps1`.
 
+In demo mode, **Protocol inspector**, **Activity logs** and the inline console show locally encoded outbound events for playback and manual messages. Switching protocols changes the encoder for subsequent events. No bot listener, gateway delivery or webhook is started for the preview.
+
 ## Sentry diagnostics
 
 Asuka includes the public client DSN for `balconyjh/asuka-windows` in `ErrorReporter.cs`. No environment variable is required. To use another project, set `ASUKA_SENTRY_DSN` or `SENTRY_DSN` before launch. The app-specific variable takes precedence. An invalid override or `ASUKA_SENTRY_DSN=off` disables reporting. Keep credentials, CLI tokens and one-time handoff codes out of the repository.

@@ -104,6 +104,20 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Encode local platform events for inspection without starting any network transports.</summary>
+    public async Task StartPreviewAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (_lifetime is not null) throw new InvalidOperationException("The protocol session is already running.");
+            _lifetime = new CancellationTokenSource();
+            _eventPump = PumpEventsAsync(_lifetime.Token, previewOnly: true);
+        }
+        finally { _lifecycleGate.Release(); }
+    }
+
     // The lifecycle gate is held by the public entry points and restart worker.
     private async Task StartCoreAsync(CancellationToken cancellationToken)
     {
@@ -957,7 +971,7 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         await SendJsonAsync(peer, envelope, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task PumpEventsAsync(CancellationToken cancellationToken)
+    private async Task PumpEventsAsync(CancellationToken cancellationToken, bool previewOnly = false)
     {
         try
         {
@@ -981,14 +995,19 @@ public sealed partial class ProtocolSession : IAsyncDisposable
                 }
                 foreach (var frame in frames)
                 {
-                    if (_settings.Transport == TransportMode.OneBotHttpServer)
-                        BufferOneBotHttpEvent(frame);
-                    BufferOneBotWebhookEvent(frame);
+                    if (!previewOnly)
+                    {
+                        if (_settings.Transport == TransportMode.OneBotHttpServer)
+                            BufferOneBotHttpEvent(frame);
+                        BufferOneBotWebhookEvent(frame);
+                    }
 
                     ObserveTraffic(new TrafficEntry(
                         TrafficDirection.OutboundEvent,
                         Summarize(frame),
                         frame.Payload));
+
+                    if (previewOnly) continue;
 
                     if (_implementation is BotApiProtocol api)
                     {

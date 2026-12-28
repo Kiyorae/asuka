@@ -95,7 +95,9 @@ public sealed partial class ProtocolInspector : UserControl, IDisposable
         EmptyState.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var hasTraffic = _environment.RawTraffic.Count > 0;
         EmptyTitle.Text = hasTraffic ? "No matching entries" : "No protocol traffic yet";
-        EmptyDescription.Text = hasTraffic ? "Try another search or relax the filters." : "Connect a bot to inspect its requests and events.";
+        EmptyDescription.Text = hasTraffic ? "Try another search or relax the filters."
+            : _environment.IsShowcaseMode ? "Send a message or resume the demo to preview local events."
+            : "Connect a bot to inspect its requests and events.";
         CountText.Text = $"{visible.Count} shown · {filtered.Count} matching · {_environment.RawTraffic.Count} total";
         MoreButton.Visibility = visible.Count < filtered.Count ? Visibility.Visible : Visibility.Collapsed;
     }

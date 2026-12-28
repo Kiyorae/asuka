@@ -9,6 +9,7 @@ public sealed partial class AppEnvironment
     private readonly SemaphoreSlim _showcaseGate = new(1, 1);
     private readonly CancellationTokenSource _showcaseLifetime = new();
     private ClientShowcase? _showcase;
+    private ProtocolSession? _showcaseTraffic;
     private ProtocolKind _showcaseProtocol;
     private bool _showcaseStopped;
 
@@ -43,12 +44,42 @@ public sealed partial class AppEnvironment
         CurrentPersona = await Store.GetUserAsync(ClientShowcase.AliceId, cancellationToken);
         BotPersona = await Store.GetUserAsync(ClientShowcase.BotId, cancellationToken);
         Platform.SetRegisteredBot(ClientShowcase.BotId);
-        _showcaseProtocol = Preferences.Protocol;
+        // The demo alternates simulated people and the bot. Preview both sides, including manual sends.
+        Platform.SetEchoesSelfEvents(true);
+        await StartShowcaseTrafficAsync(cancellationToken);
         await RefreshAllAsync(cancellationToken);
         await SelectChatAsync(ClientShowcase.GroupChat, "Asuka showcase", cancellationToken);
         ConnectionStatus = "Demo · local playback";
         RoundTripText = "Local demo · group and private messages";
-        AddLog("Demo", "Ready", "Isolated showcase workspace. No protocol listener or remote connection is started.");
+        AddLog("Demo", "Ready", "Protocol events are encoded locally. No bot listener or remote delivery is started.");
+    }
+
+    private async Task StartShowcaseTrafficAsync(CancellationToken cancellationToken)
+    {
+        var session = CreateProtocolSession(Preferences.ToConnectionSettings());
+        session.TrafficObserved += OnTrafficObserved;
+        session.OutboundDeliveryFailed += OnOutboundDeliveryFailed;
+        session.ProtocolFailed += OnProtocolFailed;
+        try
+        {
+            await session.StartPreviewAsync(cancellationToken);
+            _showcaseTraffic = session;
+            _showcaseProtocol = Preferences.Protocol;
+        }
+        catch
+        {
+            DetachSession(session);
+            await session.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task StopShowcaseTrafficAsync()
+    {
+        if (_showcaseTraffic is not { } session) return;
+        _showcaseTraffic = null;
+        DetachSession(session);
+        await session.DisposeAsync();
     }
 
     public async Task<ShowcaseStep?> AdvanceShowcaseAsync(CancellationToken cancellationToken = default)
@@ -61,11 +92,7 @@ public sealed partial class AppEnvironment
             cancellation.Token.ThrowIfCancellationRequested();
             if (BotPersona?.Id != ClientShowcase.BotId)
                 throw new InvalidOperationException("Select the demo bot account before resuming playback.");
-            if (_showcaseProtocol != Preferences.Protocol)
-            {
-                await _showcase.ResetAsync(cancellation.Token);
-                _showcaseProtocol = Preferences.Protocol;
-            }
+            if (_showcaseTraffic is null) await StartShowcaseTrafficAsync(cancellation.Token);
             var step = await _showcase.StepAsync(_showcaseProtocol, cancellation.Token);
             await RefreshAllAsync(cancellation.Token);
             return step;
@@ -87,7 +114,8 @@ public sealed partial class AppEnvironment
         _showcaseStopped = true;
         _showcaseLifetime.Cancel();
         await _showcaseGate.WaitAsync();
-        _showcaseGate.Release();
+        try { await StopShowcaseTrafficAsync(); }
+        finally { _showcaseGate.Release(); }
         _showcaseLifetime.Dispose();
         _showcaseGate.Dispose();
     }
