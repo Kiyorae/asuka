@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <AsukaVersion>0.1.0.1</AsukaVersion>
+    <AsukaVersion>0.2.0.0</AsukaVersion>
     <Version>$(AsukaVersion)</Version>
     <AssemblyVersion>$(AsukaVersion)</AssemblyVersion>
     <FileVersion>$(AsukaVersion)</FileVersion>
