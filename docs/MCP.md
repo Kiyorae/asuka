@@ -6,7 +6,7 @@ Asuka exposes the running workspace over Streamable HTTP. The MCP listener has i
 
 1. Open **MCP → MCP settings** in the title bar. Switch on **Local MCP server**, leave the default port at **15700** and choose an access level.
 2. Select **Apply MCP settings**. The status should say **Running**. This action is independent of the main Settings save button.
-3. Select **Copy MCP client config** and paste it into a trusted client that accepts `mcpServers` JSON. For clients with separate fields, use the displayed URL, choose Streamable HTTP and supply an `Authorization` header containing `Bearer ` followed by the token from **Copy token**.
+3. Select **Copy configuration** and paste it into a trusted client that accepts `mcpServers` JSON. For clients with separate fields, use the displayed URL, choose Streamable HTTP and supply an `Authorization` header containing `Bearer ` followed by the token from **Copy token**.
 4. Refresh the client's tools and call `get_connection_status`. Open **Activity logs → MCP** to see tool names and results.
 
 ```json
