@@ -11,6 +11,7 @@ internal static class WindowChrome
     public static void Configure(Window window, int width, int height)
     {
         window.AppWindow.Resize(new SizeInt32(width, height));
+        WindowPlacement.Configure(window);
         ApplyIcon(window);
         if (window.AppWindow.Presenter is OverlappedPresenter presenter)
         {

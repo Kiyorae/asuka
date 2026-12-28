@@ -33,6 +33,8 @@ For a reverse OneBot connection, run the adapter as the WebSocket listener and p
 
 Install the .NET SDK selected by `global.json`, Windows SDK 10.0.26100, and the Visual Studio C++ build tools. Open `Asuka.slnx`, select `Asuka.App`, and run the **Asuka (Unpackaged)** profile with **Debug | x64**. [.NET SDK configuration](global.json)
 
+The app uses Windows App SDK `2.7.2` (Stable). The activity log uses a virtualized WinUI ListView with sortable, resizable columns.
+
 Run the repository checks with `./scripts/check.ps1`. To explore the app with sample conversations in a separate workspace, run `./scripts/run-demo.ps1`.
 
 In demo mode, **Protocol inspector**, **Activity logs** and the inline console show locally encoded outbound events for playback and manual messages. Switching protocols changes the encoder for subsequent events. No bot listener, gateway delivery or webhook is started for the preview.

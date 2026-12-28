@@ -2,6 +2,8 @@ using System.Collections.Specialized;
 using System.Collections.ObjectModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Storage.Pickers;
@@ -17,7 +19,9 @@ public sealed partial class ActivityLogPage : UserControl, IDisposable
 {
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _refreshTimer;
     private List<LogEntryItem> _filtered = [];
-    private readonly ObservableCollection<LogEntryItem> _visible = [];
+    private readonly ObservableCollection<ActivityLogRow> _visible = [];
+    private Button _sortHeader;
+    private bool _descending = true;
     private AppEnvironment? _environment;
     private Window? _owner;
     private bool _disposed;
@@ -26,6 +30,7 @@ public sealed partial class ActivityLogPage : UserControl, IDisposable
     public ActivityLogPage()
     {
         InitializeComponent();
+        _sortHeader = TimeHeader;
         LogList.ItemsSource = _visible;
         _refreshTimer = RootGrid.DispatcherQueue.CreateTimer();
         _refreshTimer.Interval = TimeSpan.FromMilliseconds(150);
@@ -80,6 +85,49 @@ public sealed partial class ActivityLogPage : UserControl, IDisposable
         DetachEnvironment();
     }
 
+    private void LogRow_Loaded(object sender, RoutedEventArgs e)
+    {
+        var grid = (Grid)sender;
+        if (grid.ColumnDefinitions.Count != 0) return;
+
+        // Recycled rows keep the same column bindings and resolve the menu target on opening.
+        foreach (var header in LogHeader.ColumnDefinitions)
+        {
+            var column = new ColumnDefinition { MinWidth = header.MinWidth };
+            BindingOperations.SetBinding(column, ColumnDefinition.WidthProperty,
+                new Binding { Source = header, Path = new PropertyPath(nameof(ColumnDefinition.Width)) });
+            grid.ColumnDefinitions.Add(column);
+        }
+        grid.ContextFlyout = CreateEntryMenu();
+    }
+
+    private void ResizeColumn_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        var column = LogHeader.ColumnDefinitions[Grid.GetColumn((Thumb)sender)];
+        column.Width = new GridLength(Math.Max(column.MinWidth, column.ActualWidth + e.HorizontalChange));
+    }
+
+    private void SortColumn_Click(object sender, RoutedEventArgs e)
+    {
+        _sortHeader.Content = _sortHeader.Tag;
+        var header = (Button)sender;
+        _descending = header == _sortHeader ? !_descending : header == TimeHeader;
+        _sortHeader = header;
+        _sortHeader.Content = $"{_sortHeader.Tag} {(_descending ? "↓" : "↑")}";
+        Refresh();
+    }
+
+    private IEnumerable<LogEntryItem> SortEntries(IEnumerable<LogEntryItem> entries)
+    {
+        if (_sortHeader == TimeHeader)
+            return _descending ? entries : entries.Reverse();
+
+        string Key(LogEntryItem entry) => _sortHeader == TypeHeader ? entry.Kind
+            : _sortHeader == SummaryHeader ? entry.Summary : entry.Protocol ?? "App";
+        return _descending ? entries.OrderByDescending(Key, StringComparer.CurrentCultureIgnoreCase)
+            : entries.OrderBy(Key, StringComparer.CurrentCultureIgnoreCase);
+    }
+
     private void WireUiEvents()
     {
         CopySelectedButton.Click += CopySelected_Click;
@@ -88,7 +136,7 @@ public sealed partial class ActivityLogPage : UserControl, IDisposable
         ClearButton.Click += Clear_Click;
         SearchBox.TextChanged += SearchBox_TextChanged;
         CategoryBox.SelectionChanged += CategoryBox_SelectionChanged;
-        LogList.SelectionChanged += LogList_SelectionChanged;
+        LogList.SelectionChanged += (_, _) => ShowDetail();
     }
 
     private void DetachEnvironment()
@@ -139,58 +187,70 @@ public sealed partial class ActivityLogPage : UserControl, IDisposable
 
         var allEntries = GetActivityEntries(environment);
         var protocolEntries = environment.RawTraffic.ToHashSet();
-        var activeEntry = LogList.SelectedItem as LogEntryItem;
-        var selectedEntries = LogList.SelectedItems.OfType<LogEntryItem>().ToArray();
+        var rows = _visible.ToDictionary(row => row.Entry);
         var query = SearchBox.Text.Trim();
         var category = CategoryBox.SelectedIndex;
-        _filtered = allEntries.Where(entry =>
+        _filtered = SortEntries(allEntries.Where(entry =>
             (query.Length == 0 || entry.SearchText.Contains(query, StringComparison.OrdinalIgnoreCase))
             && (category == 0
                 || (category == 1 && !protocolEntries.Contains(entry))
                 || (category == 2 && protocolEntries.Contains(entry))
                 || (category == 3 && entry.Category == "Connection")
-                || (category == 4 && entry.Category == "Error")))
+                || (category == 4 && entry.IsError)
+                || (category == 5 && entry.Category == "MCP"))))
             .ToList();
-        CollectionSync.Apply(_visible, _filtered);
-
-        var retainedEntries = selectedEntries.Where(_filtered.Contains).ToArray();
-        foreach (var entry in retainedEntries.Where(entry => !ReferenceEquals(entry, activeEntry)))
-        {
-            if (!LogList.SelectedItems.Contains(entry)) LogList.SelectedItems.Add(entry);
-        }
-
-        if (activeEntry is not null && retainedEntries.Contains(activeEntry))
-        {
-            if (!LogList.SelectedItems.Contains(activeEntry)) LogList.SelectedItems.Add(activeEntry);
-        }
-        else if (retainedEntries.Length == 0)
-        {
-            DetailHeader.Text = "Select a log entry";
-            DetailBox.Text = string.Empty;
-        }
+        EmptyLog.Visibility = _filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Retain row identity and checkbox state across incremental traffic updates.
+        CollectionSync.Apply(_visible, _filtered.Select(entry =>
+            rows.TryGetValue(entry, out var row) ? row : new ActivityLogRow(entry)).ToList());
+        ShowDetail();
 
         var protocolCount = allEntries.Count(protocolEntries.Contains);
         StatusText.Text = $"{_filtered.Count} shown · {allEntries.Count} total ({allEntries.Count - protocolCount} app · {protocolCount} protocol)";
     }
 
-    private void LogList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ShowDetail()
     {
-        if (LogList.SelectedItem is LogEntryItem selected)
+        var entry = (LogList.SelectedItem as ActivityLogRow)?.Entry;
+        DetailHeader.Text = entry?.Header ?? "Select a log entry";
+        if (DetailBox.Text != (entry?.Detail ?? string.Empty))
         {
-            DetailHeader.Text = selected.Header;
-            DetailBox.Text = selected.Detail;
+            DetailBox.Text = entry?.Detail ?? string.Empty;
         }
-        else
+    }
+
+    private MenuFlyout CreateEntryMenu()
+    {
+        var menu = new MenuFlyout();
+        var copyEntry = new MenuFlyoutItem { Text = "Copy entry" };
+        var copySummary = new MenuFlyoutItem { Text = "Copy summary" };
+        var copyDetail = new MenuFlyoutItem { Text = "Copy detail" };
+        menu.Items.Add(copyEntry);
+        menu.Items.Add(copySummary);
+        menu.Items.Add(copyDetail);
+
+        // A context click need not select the target row.
+        LogEntryItem? target = null;
+        menu.Opening += (_, _) =>
         {
-            DetailHeader.Text = "Select a log entry";
-            DetailBox.Text = string.Empty;
-        }
+            target = (menu.Target?.DataContext as ActivityLogRow)?.Entry;
+            copyEntry.IsEnabled = copySummary.IsEnabled = copyDetail.IsEnabled = target is not null;
+        };
+        copyEntry.Click += (_, _) => { if (target is not null) CopyText(FormatEntries([target])); };
+        copySummary.Click += (_, _) => { if (target is not null) CopyText(target.Summary); };
+        copyDetail.Click += (_, _) => { if (target is not null) CopyText(target.Detail); };
+        return menu;
     }
 
     private void CopySelected_Click(object sender, RoutedEventArgs e)
     {
-        var selected = LogList.SelectedItems.OfType<LogEntryItem>().ToArray();
-        if (selected.Length > 0)
+        var selected = _visible.Where(row => row.IsPicked).Select(row => row.Entry).ToList();
+        if (selected.Count == 0 && LogList.SelectedItem is ActivityLogRow current)
+        {
+            selected.Add(current.Entry);
+        }
+
+        if (selected.Count > 0)
         {
             CopyText(FormatEntries(selected));
         }
@@ -226,6 +286,7 @@ public sealed partial class ActivityLogPage : UserControl, IDisposable
         catch (Exception exception)
         {
             ErrorInfoBar.Title = "Export failed";
+            _environment?.ReportError("Log export failed", exception);
             ErrorInfoBar.Message = exception.Message;
             ErrorInfoBar.IsOpen = true;
         }

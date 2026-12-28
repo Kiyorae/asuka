@@ -17,7 +17,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <CommandBar Background="Transparent" DefaultLabelPosition="Right">
+        <Border Grid.Row="1" Grid.RowSpan="2" Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,1" />
+        <CommandBar Background="{ThemeResource LayerOnMicaBaseAltFillColorDefaultBrush}" DefaultLabelPosition="Right">
             <AppBarButton x:Name="CopySelectedButton" Label="Copy selected">
                 <AppBarButton.Icon><FontIcon Glyph="&#xE8C8;" /></AppBarButton.Icon>
             </AppBarButton>
@@ -39,10 +41,12 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="160" />
             </Grid.ColumnDefinitions>
-            <TextBox
-                x:Name="SearchBox"
-                AutomationProperties.Name="Search logs"
-                PlaceholderText="Search summary or payload" />
+            <local:SearchField>
+                <TextBox Padding="34,5,10,6"
+                    x:Name="SearchBox"
+                    AutomationProperties.Name="Search logs"
+                    PlaceholderText="Search summary or payload" />
+            </local:SearchField>
             <ComboBox
                 x:Name="CategoryBox"
                 Grid.Column="1"
@@ -54,6 +58,7 @@
                 <x:String>Protocol traffic</x:String>
                 <x:String>Connection only</x:String>
                 <x:String>Errors only</x:String>
+                <x:String>MCP</x:String>
             </ComboBox>
         </Grid>
 

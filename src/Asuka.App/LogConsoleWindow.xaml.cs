@@ -92,7 +92,8 @@ public sealed partial class LogConsoleWindow : Window
                 || (category == 1 && !protocolEntries.Contains(entry))
                 || (category == 2 && protocolEntries.Contains(entry))
                 || (category == 3 && entry.Category == "Connection")
-                || (category == 4 && entry.Category == "Error")))
+                || (category == 4 && entry.IsError)
+                || (category == 5 && entry.Category == "MCP")))
             .ToList();
         LogList.ItemsSource = _filtered;
         var retainedEntries = selectedEntries.Where(_filtered.Contains).ToArray();
@@ -161,6 +162,7 @@ public sealed partial class LogConsoleWindow : Window
         catch (Exception exception)
         {
             ErrorInfoBar.Title = "Export failed";
+            _environment.ReportError("Log export failed", exception);
             ErrorInfoBar.Message = exception.Message;
             ErrorInfoBar.IsOpen = true;
         }
