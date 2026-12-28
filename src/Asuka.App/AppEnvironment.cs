@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Asuka.Core;
@@ -25,7 +24,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
     private readonly AppStoragePaths _storagePaths;
     private readonly string _preferencesPath;
     private ProtocolSession? _session;
-    private AppPreferences _preferences = new();
+    private AppPreferences _preferences = new AppPreferences().WithDefaultAccessToken();
     private User? _currentPersona;
     private User? _botPersona;
     private Chat? _selectedChat;
@@ -455,11 +454,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(preferences), "The queued action interval must be between 0 and 3600000 ms.");
         if (IsShowcaseMode && preferences.BotUserId != ClientShowcase.BotId)
             throw new InvalidOperationException("Demo mode uses the fixed Asuka Bot account.");
-        var requiresServerToken = preferences.Protocol.SelectTransport(preferences.Transport) != TransportMode.WebSocketClient;
-        if (requiresServerToken && string.IsNullOrWhiteSpace(preferences.AccessToken))
-        {
-            preferences = preferences with { AccessToken = CreateAccessToken() };
-        }
+        preferences = preferences.WithDefaultAccessToken();
 
         var settings = preferences.ToConnectionSettings();
         settings.Validate();
@@ -1242,7 +1237,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
     {
         if (!File.Exists(_preferencesPath))
         {
-            return new AppPreferences { AccessToken = CreateAccessToken() };
+            return Preferences;
         }
 
         try
@@ -1252,17 +1247,16 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
                 stream,
                 AppPreferences.SerializerOptions,
                 cancellationToken) ?? new AppPreferences();
-            var token = ReadCredential(CredentialResource);
-            return preferences with
+            return (preferences with
             {
-                AccessToken = string.IsNullOrWhiteSpace(token) ? CreateAccessToken() : token,
+                AccessToken = ReadCredential(CredentialResource),
                 OneBotWebhookSecret = ReadCredential(WebhookSecretResource),
-            };
+            }).WithDefaultAccessToken();
         }
         catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
         {
             ReportError("Settings could not be loaded", exception);
-            return new AppPreferences { AccessToken = CreateAccessToken() };
+            return Preferences;
         }
     }
 
@@ -1324,16 +1318,6 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         {
             vault.Add(new PasswordCredential(resource, CredentialUser, token));
         }
-    }
-
-    private static string CreateAccessToken()
-    {
-        Span<byte> bytes = stackalloc byte[32];
-        RandomNumberGenerator.Fill(bytes);
-        return Convert.ToBase64String(bytes)
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
     }
 
     private void RunOnUi(Action action)

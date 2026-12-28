@@ -9,6 +9,29 @@ namespace Asuka.Tests.App;
 public sealed class AppPreferencesTests
 {
     [TestMethod]
+    public void DefaultServerTokenIsIndependentUrlSafeAndNotPersistedInJson()
+    {
+        var first = new AppPreferences().WithDefaultAccessToken();
+        var second = new AppPreferences { AccessToken = "  " }.WithDefaultAccessToken();
+        Assert.AreEqual(43, first.AccessToken.Length);
+        Assert.HasCount(32, System.Buffers.Text.Base64Url.DecodeFromChars(first.AccessToken));
+        Assert.AreNotEqual(first.AccessToken, second.AccessToken);
+        Assert.AreSame(first, first.WithDefaultAccessToken());
+        Assert.DoesNotContain(first.AccessToken, JsonSerializer.Serialize(first, AppPreferences.SerializerOptions));
+    }
+
+    [TestMethod]
+    public void ExistingCredentialsAndBlankReverseWebSocketTokensArePreserved()
+    {
+        var configured = new AppPreferences { AccessToken = "existing-credential" };
+        Assert.AreSame(configured, configured.WithDefaultAccessToken());
+        var reverse = new AppPreferences { Transport = TransportMode.WebSocketClient };
+        Assert.AreEqual(string.Empty, reverse.WithDefaultAccessToken().AccessToken);
+        var server = reverse with { Protocol = ProtocolKind.Milky };
+        Assert.AreEqual(43, server.WithDefaultAccessToken().AccessToken.Length);
+    }
+
+    [TestMethod]
     [DataRow(ProtocolKind.QqOfficial)]
     [DataRow(ProtocolKind.Discord)]
     [DataRow(ProtocolKind.Feishu)]

@@ -17,12 +17,11 @@ public sealed partial class AppEnvironment
 
     private async Task InitializeShowcaseAsync(CancellationToken cancellationToken)
     {
-        Preferences = new AppPreferences
+        Preferences = Preferences with
         {
             Protocol = _launchOptions.Protocol,
             ActiveUserId = ClientShowcase.AliceId,
             BotUserId = ClientShowcase.BotId,
-            AccessToken = CreateAccessToken(),
         };
         async Task<Asset> ImportAsync(string fileName)
         {

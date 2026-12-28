@@ -1,3 +1,5 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Asuka.Protocols;
@@ -42,6 +44,15 @@ public sealed record AppPreferences
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PersonaId { get; init; }
     public AppThemePreference Theme { get; init; } = AppThemePreference.System;
+
+    internal static string CreateAccessToken() =>
+        Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+
+    // Resolve credentials only after loading the vault. Reverse WebSocket uses the peer's token.
+    internal AppPreferences WithDefaultAccessToken() =>
+        string.IsNullOrWhiteSpace(AccessToken) && Protocol.SelectTransport(Transport) != TransportMode.WebSocketClient
+            ? this with { AccessToken = CreateAccessToken() }
+            : this;
 
     internal static string BotApiEndpointPreview(ProtocolKind protocol, string host, int port)
     {
