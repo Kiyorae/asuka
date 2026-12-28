@@ -26,7 +26,8 @@ public sealed partial class SettingsPage
             return;
         }
 
-        ComponentLicensesList.ItemsSource = ComponentLicenses.All;
+        LicensesExpander.ItemsSource = ComponentLicenses.All;
+        VersionText.Text = $"Version {typeof(App).Assembly.GetName().Version} · WinUI 3 · .NET 10";
         AboutLogoButton.Click += AboutLogoButton_Click;
         _aboutVisibilityCallbackToken = RegisterPropertyChangedCallback(
             UIElement.VisibilityProperty,

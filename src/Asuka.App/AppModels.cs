@@ -175,3 +175,11 @@ public sealed class MemberItem(MemberRosterItem roster)
     public string Detail => $"{Member.Role}  ·  {User.Id}" + (Member.IsMuted ? "  ·  Muted" : string.Empty);
     public override string ToString() => $"{DisplayName} — {Detail}";
 }
+
+internal sealed record ProtocolChoice(ProtocolKind Kind)
+{
+    public static IReadOnlyList<ProtocolChoice> All { get; } =
+        Enum.GetValues<ProtocolKind>().Select(kind => new ProtocolChoice(kind)).ToArray();
+
+    public override string ToString() => Kind.DisplayName();
+}

@@ -7,6 +7,7 @@
     <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <PackageVersion Include="Sentry" Version="7.1.0" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageVersion Include="MSTest" Version="4.0.2" />
   </ItemGroup>
 </Project>

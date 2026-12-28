@@ -3,373 +3,299 @@
     x:Class="Asuka.App.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:Asuka.App">
+    xmlns:local="using:Asuka.App"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
 
-    <Grid x:Name="RootGrid" Padding="28,8,28,20" Background="Transparent">
-        <VisualStateManager.VisualStateGroups>
-            <VisualStateGroup>
-                <VisualState x:Name="WideSettingsLayout">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="680" />
-                    </VisualState.StateTriggers>
-                </VisualState>
-                <VisualState x:Name="NarrowSettingsLayout">
-                    <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="0" />
-                    </VisualState.StateTriggers>
-                    <VisualState.Setters>
-                        <Setter Target="ProtocolSecondaryColumn.Width" Value="0" />
-                        <Setter Target="ProtocolSecondRow.Height" Value="Auto" />
-                        <Setter Target="TransportBox.(Grid.Column)" Value="0" />
-                        <Setter Target="TransportBox.(Grid.Row)" Value="1" />
+    <UserControl.Resources>
+        <Style x:Key="SectionHeading" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+            <Setter Property="Margin" Value="0,0,0,5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="SettingHint" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Resources>
 
-                        <Setter Target="HostSecondaryColumn.Width" Value="0" />
-                        <Setter Target="HostSecondRow.Height" Value="Auto" />
-                        <Setter Target="PortBox.(Grid.Column)" Value="0" />
-                        <Setter Target="PortBox.(Grid.Row)" Value="1" />
-
-                        <Setter Target="EventSecondColumn.Width" Value="0" />
-                        <Setter Target="EventThirdColumn.Width" Value="0" />
-                        <Setter Target="EventSecondRow.Height" Value="Auto" />
-                        <Setter Target="EventThirdRow.Height" Value="Auto" />
-                        <Setter Target="ReconnectBox.(Grid.Column)" Value="0" />
-                        <Setter Target="ReconnectBox.(Grid.Row)" Value="1" />
-                        <Setter Target="SelfEventsSwitch.(Grid.Column)" Value="0" />
-                        <Setter Target="SelfEventsSwitch.(Grid.Row)" Value="2" />
-                    </VisualState.Setters>
-                </VisualState>
-            </VisualStateGroup>
-        </VisualStateManager.VisualStateGroups>
+    <Grid x:Name="RootGrid" Padding="28,16,16,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-
-        <ScrollViewer
-            x:Name="SettingsEditor"
-            Grid.Row="0"
-            HorizontalScrollBarVisibility="Disabled"
-            VerticalScrollBarVisibility="Auto"
-            VerticalScrollMode="Enabled">
-            <StackPanel
-                MaxWidth="880"
-                Padding="0,0,12,16"
-                HorizontalAlignment="Stretch"
-                Spacing="28">
-                <StackPanel Spacing="10">
-                    <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Demo" />
-                    <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
-                        <StackPanel Spacing="8">
-                            <ToggleSwitch x:Name="DemoModeSwitch" Header="Demo mode" OnContent="On" OffContent="Off" />
-                            <TextBlock
-                                Text="Play a slow stream of rich messages in a fixed group and private chat, including the logo and animated images. Demo conversations use separate local data."
-                                TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock x:Name="DemoModeHint" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-                <StackPanel Spacing="10">
-                    <StackPanel Spacing="3">
-                        <TextBlock
-                            Style="{StaticResource SubtitleTextBlockStyle}"
-                            Text="Connection" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Choose the protocol endpoint and connection behaviour."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
-                        <StackPanel Spacing="16">
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="ProtocolPrimaryColumn" Width="*" />
-                                <ColumnDefinition x:Name="ProtocolSecondaryColumn" Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition x:Name="ProtocolSecondRow" Height="0" />
-                            </Grid.RowDefinitions>
-                            <ComboBox
-                                x:Name="ProtocolBox"
-                                Header="Protocol"
-                                HorizontalAlignment="Stretch" />
-                            <ComboBox
-                                x:Name="TransportBox"
-                                Grid.Column="1"
-                                Header="Transport"
-                                HorizontalAlignment="Stretch" />
-                        </Grid>
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="HostPrimaryColumn" Width="3*" />
-                                <ColumnDefinition x:Name="HostSecondaryColumn" Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition x:Name="HostSecondRow" Height="0" />
-                            </Grid.RowDefinitions>
-                            <TextBox
-                                x:Name="HostBox"
-                                Header="Host"
-                                PlaceholderText="127.0.0.1" />
-                            <NumberBox
-                                x:Name="PortBox"
-                                Grid.Column="1"
-                                Header="Port"
-                                Minimum="1"
-                                Maximum="65535"
-                                SpinButtonPlacementMode="Compact" />
-                        </Grid>
-                        <TextBox
-                            x:Name="PathBox"
-                            Header="WebSocket path"
-                            PlaceholderText="Use the protocol default" />
-                        <TextBox
-                            x:Name="AdvertisedHostBox"
-                            Header="Advertised host"
-                            PlaceholderText="Optional host used in generated media URLs" />
-                        <Border
-                            Padding="12"
-                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
-                            CornerRadius="8">
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <FontIcon
-                                    VerticalAlignment="Top"
-                                    FontSize="15"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Glyph="&#xE774;" />
-                                <TextBlock
-                                    x:Name="EndpointPreview"
-                                    Grid.Column="1"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Style="{StaticResource CaptionTextBlockStyle}"
-                                    TextWrapping="Wrap" />
-                            </Grid>
-                        </Border>
-                        </StackPanel>
-                    </Border>
+        <ScrollViewer x:Name="SettingsEditor" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto" VerticalScrollMode="Enabled">
+            <StackPanel MaxWidth="1012" Padding="0,0,12,20" Spacing="26">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="General" Style="{StaticResource SectionHeading}" />
+                    <controls:SettingsCard Header="Demo mode">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE768;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <TextBlock x:Name="DemoModeHint" TextWrapping="Wrap" Style="{StaticResource SettingHint}" />
+                        </controls:SettingsCard.Description>
+                        <ToggleSwitch x:Name="DemoModeSwitch" AutomationProperties.Name="Demo mode" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="App theme"
+                            Description="Choose how Asuka looks on this device.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE790;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ThemeBox" AutomationProperties.Name="App theme" Width="208" />
+                    </controls:SettingsCard>
+                    <controls:SettingsExpander x:Name="AccountsExpander" Header="Accounts"
+                            Description="Choose who sends messages and which account acts as the bot.">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE716;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Sending identity"
+                                    Description="Simulated user for new messages.">
+                                <ComboBox x:Name="ActivePersonaBox" AutomationProperties.Name="Sending identity" Width="208" DisplayMemberPath="Description" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Bot account"
+                                    Description="Protocol self ID for this workspace.">
+                                <ComboBox x:Name="BotPersonaBox" AutomationProperties.Name="Bot account" Width="208" DisplayMemberPath="Description" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
                 </StackPanel>
 
-                <StackPanel Spacing="10">
-                    <StackPanel Spacing="3">
-                        <TextBlock
-                            Style="{StaticResource SubtitleTextBlockStyle}"
-                            Text="Authentication &amp; events" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Secure the endpoint and control reconnect and event delivery behaviour."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
-                        <StackPanel Spacing="16">
-                        <TextBox x:Name="ApplicationIdBox" Header="Application ID" PlaceholderText="Defaults to the bot account ID" Visibility="Collapsed" />
-                        <ToggleSwitch x:Name="QqGuildSwitch" Header="QQ conversation events" OnContent="Guild channels and DMs" OffContent="Groups and C2C" Visibility="Collapsed" />
-                        <PasswordBox
-                            x:Name="TokenBox"
-                            Header="Access token"
-                            PasswordRevealMode="Peek"
-                            PlaceholderText="Stored in Windows Credential Locker" />
-                        <TextBox
-                            x:Name="WebhookBox"
-                            MinHeight="76"
-                            AcceptsReturn="True"
-                            Header="Milky WebHook URLs"
-                            PlaceholderText="One HTTP or HTTPS URL per line"
-                            TextWrapping="NoWrap" />
-                        <TextBox x:Name="OneBotWebhookBox" MinHeight="76" AcceptsReturn="True"
-                            Header="OneBot WebHook URLs" PlaceholderText="One HTTP or HTTPS URL per line"
-                            TextWrapping="NoWrap" Visibility="Collapsed" />
-                        <PasswordBox x:Name="WebhookSecretBox" Header="WebHook signing secret"
-                            PasswordRevealMode="Peek" PlaceholderText="Stored in Windows Credential Locker"
-                            Visibility="Collapsed" />
-                        <NumberBox x:Name="WebhookTimeoutBox" Header="WebHook timeout (ms, 0 = no timeout)"
-                            Minimum="0" Maximum="4294967294" SpinButtonPlacementMode="Compact" Visibility="Collapsed" />
-                        <ToggleSwitch x:Name="HeartbeatSwitch" Header="Heartbeat events" Visibility="Collapsed" />
-                        <NumberBox x:Name="HeartbeatIntervalBox" Header="Heartbeat interval (ms)" Minimum="1"
-                            Maximum="2147483647" SpinButtonPlacementMode="Compact" Visibility="Collapsed" />
-                        <NumberBox x:Name="RateLimitBox" Header="Rate limit interval (ms)" Minimum="0" Maximum="3600000" SpinButtonPlacementMode="Compact" Visibility="Collapsed" />
-                        <ToggleSwitch x:Name="HttpEventsSwitch" Header="HTTP event polling" OnContent="Enabled" OffContent="Disabled" Visibility="Collapsed" />
-                        <NumberBox x:Name="HttpEventBufferBox" Header="Event buffer size (0 = unlimited)" Minimum="0" Maximum="2147483647" SpinButtonPlacementMode="Compact" Visibility="Collapsed" />
-                        <Grid ColumnSpacing="20">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Connection" Style="{StaticResource SectionHeading}" />
+                    <controls:SettingsCard Header="Protocol"
+                            Description="Choose the API your bot uses.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE839;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="ProtocolBox" AutomationProperties.Name="Protocol" Width="208" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Transport"
+                            Description="How the bot connects to Asuka.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE968;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ComboBox x:Name="TransportBox" AutomationProperties.Name="Transport" Width="208" />
+                    </controls:SettingsCard>
+                    <controls:SettingsExpander x:Name="NetworkExpander" Header="Network endpoint">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE774;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Description>
+                            <TextBlock x:Name="EndpointPreview" TextWrapping="Wrap" Style="{StaticResource SettingHint}" IsTextSelectionEnabled="True" />
+                        </controls:SettingsExpander.Description>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Host"
+                                    Description="Address to listen on or connect to.">
+                                <TextBox x:Name="HostBox" Width="224" AutomationProperties.Name="Host" PlaceholderText="127.0.0.1" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Port"
+                                    Description="Use a port from 1 to 65535.">
+                                <NumberBox x:Name="PortBox" AutomationProperties.Name="Port" Width="136"
+                                           Minimum="1" Maximum="65535" SpinButtonPlacementMode="Compact" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Name="PathRow" Header="WebSocket path"
+                                    Description="Leave blank to use the protocol default.">
+                                <TextBox x:Name="PathBox" Width="224" AutomationProperties.Name="WebSocket path" PlaceholderText="Protocol default" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Advertised host"
+                                    Description="Optional host for generated media URLs.">
+                                <TextBox x:Name="AdvertisedHostBox" Width="224" AutomationProperties.Name="Advertised host" PlaceholderText="Same as host" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+                    <controls:SettingsCard x:Name="ApplicationIdRow" Header="Application ID"
+                            Description="Defaults to the bot account ID.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8D2;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <TextBox x:Name="ApplicationIdBox" Width="224" AutomationProperties.Name="Application ID" PlaceholderText="Bot account ID" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Name="TokenRow" Header="Access token"
+                            Description="Saved in Windows Credential Locker.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE72E;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Grid Width="224" ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition x:Name="EventSecondColumn" Width="*" />
-                                <ColumnDefinition x:Name="EventThirdColumn" Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition x:Name="EventSecondRow" Height="0" />
-                                <RowDefinition x:Name="EventThirdRow" Height="0" />
-                            </Grid.RowDefinitions>
-                            <ToggleSwitch x:Name="ReconnectSwitch" Header="Auto reconnect" />
-                            <NumberBox
-                                x:Name="ReconnectBox"
-                                Grid.Column="1"
-                                Header="Delay (seconds)"
-                                Minimum="1"
-                                Maximum="60"
-                                SpinButtonPlacementMode="Compact" />
-                            <ToggleSwitch
-                                x:Name="SelfEventsSwitch"
-                                Grid.Column="2"
-                                Header="Post bot-generated events" />
+                            <PasswordBox x:Name="TokenBox" AutomationProperties.Name="Access token" PasswordRevealMode="Peek" />
+                            <Button x:Name="CopyTokenButton" Grid.Column="1" Width="32" Height="32" Padding="0"
+                                    IsEnabled="False" Click="CopyToken_Click"
+                                    AutomationProperties.Name="Copy access token" ToolTipService.ToolTip="Copy access token">
+                                <SymbolIcon x:Name="CopyTokenIcon" Symbol="Copy" />
+                            </Button>
                         </Grid>
-                        </StackPanel>
-                    </Border>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard x:Name="QqGuildRow" Header="QQ guild events"
+                            Description="Use guild channels and direct messages instead of groups and C2C.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE902;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="QqGuildSwitch" AutomationProperties.Name="QQ guild events" />
+                    </controls:SettingsCard>
+                    <controls:SettingsExpander x:Name="ReconnectRow" Header="Automatic reconnect"
+                            Description="Retry when the WebSocket connection drops.">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE72C;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Content>
+                            <ToggleSwitch x:Name="ReconnectSwitch" AutomationProperties.Name="Automatic reconnect" />
+                        </controls:SettingsExpander.Content>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Retry delay"
+                                    Description="Seconds between attempts.">
+                                <NumberBox x:Name="ReconnectBox" AutomationProperties.Name="Retry delay in seconds" Width="136"
+                                           Minimum="1" Maximum="60" SpinButtonPlacementMode="Compact" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
                 </StackPanel>
 
-                <StackPanel Spacing="10">
-                    <StackPanel Spacing="3">
-                        <TextBlock
-                            Style="{StaticResource SubtitleTextBlockStyle}"
-                            Text="Identity &amp; appearance" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="The sending identity authors simulated messages. The bot account owns the protocol session and conversation self ID."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
-                        <StackPanel Spacing="16">
-                        <ComboBox
-                            x:Name="ActivePersonaBox"
-                            Header="Sending identity"
-                            DisplayMemberPath="Description"
-                            HorizontalAlignment="Stretch" />
-                        <ComboBox
-                            x:Name="BotPersonaBox"
-                            Header="Bot account / protocol self ID"
-                            DisplayMemberPath="Description"
-                            HorizontalAlignment="Stretch" />
-                        <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                        <ComboBox x:Name="ThemeBox" Header="App theme" HorizontalAlignment="Stretch" />
-                        </StackPanel>
-                    </Border>
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Events" Style="{StaticResource SectionHeading}" />
+                    <controls:SettingsCard Header="Bot-generated events"
+                            Description="Include events triggered by the bot itself.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8BD;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <ToggleSwitch x:Name="SelfEventsSwitch" AutomationProperties.Name="Post bot-generated events" />
+                    </controls:SettingsCard>
+                    <controls:SettingsExpander x:Name="WebhookRow" Header="Webhooks"
+                            Description="Forward events to HTTP or HTTPS endpoints.">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE71B;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard x:Name="MilkyWebhookRow" Header="Milky URLs"
+                                    Description="Enter one URL per line.">
+                                <TextBox x:Name="WebhookBox" Width="224" AutomationProperties.Name="Webhook URLs" PlaceholderText="One URL per line"
+                                         MinHeight="66" MaxHeight="112" AcceptsReturn="True" TextWrapping="Wrap" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Name="OneBotWebhookRow" Header="OneBot URLs"
+                                    Description="Enter one URL per line.">
+                                <TextBox x:Name="OneBotWebhookBox" Width="224" AutomationProperties.Name="Webhook URLs" PlaceholderText="One URL per line"
+                                         MinHeight="66" MaxHeight="112" AcceptsReturn="True" TextWrapping="Wrap" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Name="WebhookSecretRow" Header="Signing secret"
+                                    Description="Optional secret for signing webhook requests.">
+                                <PasswordBox x:Name="WebhookSecretBox" Width="224" AutomationProperties.Name="Webhook signing secret" PasswordRevealMode="Peek" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard x:Name="WebhookTimeoutRow" Header="Timeout"
+                                    Description="Milliseconds per request. Set to 0 for no timeout.">
+                                <NumberBox x:Name="WebhookTimeoutBox" AutomationProperties.Name="Webhook timeout in milliseconds" Width="136"
+                                           Minimum="0" Maximum="4294967294" SpinButtonPlacementMode="Compact" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+                    <controls:SettingsExpander x:Name="HeartbeatRow" Header="Heartbeat events"
+                            Description="Send periodic connection status updates.">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE9D9;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Content>
+                            <ToggleSwitch x:Name="HeartbeatSwitch" AutomationProperties.Name="Heartbeat events" />
+                        </controls:SettingsExpander.Content>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Heartbeat interval"
+                                    Description="Milliseconds between updates.">
+                                <NumberBox x:Name="HeartbeatIntervalBox" AutomationProperties.Name="Heartbeat interval in milliseconds" Width="136"
+                                           Minimum="1" Maximum="2147483647" SpinButtonPlacementMode="Compact" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+                    <controls:SettingsCard x:Name="RateLimitRow" Header="Rate limit interval"
+                            Description="Milliseconds between rate-limited actions.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE916;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <NumberBox x:Name="RateLimitBox" AutomationProperties.Name="Rate limit interval in milliseconds" Width="136"
+                                   Minimum="0" Maximum="3600000" SpinButtonPlacementMode="Compact" />
+                    </controls:SettingsCard>
+                    <controls:SettingsExpander x:Name="HttpEventsRow" Header="HTTP event polling"
+                            Description="Let the bot poll for queued events.">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE895;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Content>
+                            <ToggleSwitch x:Name="HttpEventsSwitch" AutomationProperties.Name="HTTP event polling" />
+                        </controls:SettingsExpander.Content>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Event buffer size"
+                                    Description="Set to 0 for an unlimited queue.">
+                                <NumberBox x:Name="HttpEventBufferBox" AutomationProperties.Name="Event buffer size" Width="136"
+                                           Minimum="0" Maximum="2147483647" SpinButtonPlacementMode="Compact" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
                 </StackPanel>
 
-                <StackPanel Spacing="10">
-                    <StackPanel Spacing="3">
-                        <TextBlock
-                            Style="{StaticResource SubtitleTextBlockStyle}"
-                            Text="About" />
-                        <TextBlock
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Application information and local storage."
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
-                        <Grid ColumnSpacing="20">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Diagnostics &amp; storage" Style="{StaticResource SectionHeading}" />
+                    <controls:SettingsCard Header="Send redacted diagnostics">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE9D9;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <TextBlock x:Name="ErrorReportingStatus" TextWrapping="Wrap" Style="{StaticResource SettingHint}" />
+                        </controls:SettingsCard.Description>
+                        <ToggleSwitch x:Name="ErrorReportingToggle" AutomationProperties.Name="Send redacted diagnostics to Sentry" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Local data"
+                            Description="Open the folder containing workspace settings and conversations.">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE8B7;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <Button x:Name="OpenDataFolderButton" Content="Open folder" />
+                    </controls:SettingsCard>
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                    <TextBlock Text="About" Style="{StaticResource SectionHeading}" />
+                    <Border Padding="16,12" Style="{StaticResource AsukaCardStyle}">
+                        <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button
-                                x:Name="AboutLogoButton"
-                                Width="72"
-                                Height="72"
-                                Padding="0"
-                                HorizontalAlignment="Left"
-                                VerticalAlignment="Top"
-                                AutomationProperties.Name="Asuka app icon"
-                                Background="Transparent"
-                                BorderThickness="0">
-                                <Grid x:Name="AboutLogoMotionHost" Width="72" Height="72">
-                                    <Image
-                                        Source="ms-appx:///Assets/Akame.png"
-                                        Stretch="Uniform"
-                                        AutomationProperties.Name="Asuka app icon" />
+                            <Button x:Name="AboutLogoButton" Padding="0" Background="Transparent" BorderThickness="0"
+                                    AutomationProperties.Name="Asuka app icon">
+                                <Grid x:Name="AboutLogoMotionHost" Width="48" Height="48">
+                                    <Image Source="ms-appx:///Assets/Akame.png" AutomationProperties.Name="Asuka app icon" />
                                 </Grid>
                             </Button>
-                            <StackPanel Grid.Column="1" Spacing="9">
-                                <TextBlock
-                                    Style="{StaticResource SubtitleTextBlockStyle}"
-                                    Text="Asuka for Windows" TextWrapping="Wrap" />
-                                <TextBlock
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="Native WinUI 3 · .NET 10 · Windows 11" TextWrapping="Wrap" />
-                                <TextBlock
-                                    MaxWidth="680"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="A local protocol simulator and conversation workspace. Rendering, networking, storage, dialogs, file access, and credentials use Windows and Microsoft .NET APIs—no browser engine is embedded."
-                                    TextWrapping="Wrap" />
-                                <HyperlinkButton
-                                    x:Name="OpenDataFolderButton"
-                                    Margin="-12,0,0,0"
-                                    HorizontalAlignment="Left"
-                                    Content="Open data folder" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                <TextBlock Text="Asuka for Windows" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="VersionText" Style="{StaticResource SettingHint}" />
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Padding="20" Style="{StaticResource AsukaCardStyle}">
-                        <StackPanel Spacing="10">
-                            <TextBlock
-                                Style="{StaticResource SubtitleTextBlockStyle}"
-                                Text="Components and licenses" />
-                            <TextBlock
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Asuka uses the following runtime and bundled native components. Open each project’s license for its complete terms."
-                                TextWrapping="Wrap" />
-                            <ItemsControl x:Name="ComponentLicensesList">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="local:ComponentLicense">
-                                        <Grid ColumnSpacing="12" Padding="0,4">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="2">
-                                                <TextBlock
-                                                    FontWeight="SemiBold"
-                                                    Text="{x:Bind DisplayName}" TextWrapping="Wrap" />
-                                                <TextBlock
-                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                    Text="{x:Bind LicenseName}" TextWrapping="Wrap" />
-                                            </StackPanel>
-                                            <HyperlinkButton
-                                                Grid.Column="1"
-                                                Content="License"
-                                                NavigateUri="{x:Bind LicenseUri}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                    <controls:SettingsExpander Header="Components and licenses" x:Name="LicensesExpander">
+                        <controls:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE8A5;" FontSize="18" /></controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.ItemTemplate>
+                            <DataTemplate x:DataType="local:ComponentLicense">
+                                <controls:SettingsCard Header="{x:Bind DisplayName}" Description="{x:Bind LicenseName}">
+                                    <HyperlinkButton Content="License" NavigateUri="{x:Bind LicenseUri}"
+                                                     AutomationProperties.Name="{x:Bind DisplayName}" />
+                                </controls:SettingsCard>
+                            </DataTemplate>
+                        </controls:SettingsExpander.ItemTemplate>
+                    </controls:SettingsExpander>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
 
-        <Grid
-            Grid.Row="1"
-            Margin="0,12,0,0"
-            Padding="0,12,0,0"
-            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-            BorderThickness="0,1,0,0"
-            ColumnSpacing="16">
+        <Grid Grid.Row="1" MaxWidth="1000" Margin="0,12,12,0" Padding="0,12,0,0"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <InfoBar
-                x:Name="ValidationInfoBar"
-                VerticalAlignment="Center"
-                IsClosable="True"
-                IsOpen="False"
-                Severity="Error"
-                Title="Settings couldn't be saved" />
-            <StackPanel
-                Grid.Column="1"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Orientation="Horizontal"
-                Spacing="8">
+            <InfoBar x:Name="ValidationInfoBar" VerticalAlignment="Center" IsClosable="True"
+                     IsOpen="False" Severity="Error" Title="Settings couldn't be saved" />
+            <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
                 <Button x:Name="ResetButton" Content="Reset" />
                 <Button x:Name="SaveButton" Content="Save" Style="{StaticResource AccentButtonStyle}" />
             </StackPanel>

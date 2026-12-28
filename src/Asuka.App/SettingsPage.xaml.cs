@@ -1,7 +1,9 @@
 using Asuka.Protocols;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace Asuka.App;
@@ -11,11 +13,16 @@ namespace Asuka.App;
 /// </summary>
 public sealed partial class SettingsPage : UserControl, IDisposable
 {
-    private static readonly TransportMode[] OneBotTransportModes =
+    private sealed record TransportChoice(TransportMode Mode, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private static readonly TransportChoice[] OneBotTransportModes =
     [
-        TransportMode.WebSocketServer,
-        TransportMode.WebSocketClient,
-        TransportMode.OneBotHttpServer,
+        new(TransportMode.WebSocketServer, "WebSocket server"),
+        new(TransportMode.WebSocketClient, "WebSocket client"),
+        new(TransportMode.OneBotHttpServer, "HTTP server"),
     ];
 
     private AppEnvironment? _environment;
@@ -33,7 +40,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         InitializeAbout();
         WireUiEvents();
         InstallKeyboardAccelerators();
-        ProtocolBox.ItemsSource = Enum.GetValues<ProtocolKind>();
+        ProtocolBox.ItemsSource = ProtocolChoice.All;
         // Keep this source stable. Rebinding it during protocol selection forces WinUI to
         // recreate the popup and can briefly put the pointer into its busy state.
         TransportBox.ItemsSource = OneBotTransportModes;
@@ -60,11 +67,34 @@ public sealed partial class SettingsPage : UserControl, IDisposable
 
         _environment = environment;
         _owner = owner;
+        if (owner is SettingsWindow) ResetButton.Content = "Cancel";
+        var diagnostics = environment.Diagnostics;
+        ErrorReportingToggle.IsEnabled = diagnostics is not null;
+        ErrorReportingToggle.IsOn = diagnostics?.Enabled == true;
+        ErrorReportingStatus.Text = diagnostics is null
+            ? "No Sentry project is configured. Error reporting is off."
+            : "Reports include session health, startup timings, app events, protocol activity counts and redacted errors. Chat text, credentials, payloads and file paths are excluded. Sentry can infer your approximate location from the connection. Changes apply immediately.";
+        ErrorReportingToggle.Toggled += ErrorReportingToggle_Toggled;
         _initialized = true;
         RootGrid.RequestedTheme = WindowChrome.ToElementTheme(environment.Preferences.Theme);
         ActivePersonaBox.ItemsSource = environment.Personas;
         BotPersonaBox.ItemsSource = environment.Personas;
         LoadDraft();
+    }
+
+    private void ErrorReportingToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        var diagnostics = _environment?.Diagnostics;
+        if (diagnostics is null || diagnostics.Enabled == ErrorReportingToggle.IsOn) return;
+        try
+        {
+            diagnostics.SetEnabled(ErrorReportingToggle.IsOn);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            ErrorReportingToggle.IsOn = diagnostics.Enabled;
+            ErrorReportingStatus.Text = "Could not save the diagnostics preference. Check local storage permissions.";
+        }
     }
 
     /// <summary>Reloads controls from the saved application preferences, discarding unsaved edits.</summary>
@@ -88,8 +118,8 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             _lastOneBotTransport = draft.Transport is TransportMode.WebSocketServer or TransportMode.WebSocketClient or TransportMode.OneBotHttpServer
                 ? draft.Transport
                 : TransportMode.WebSocketServer;
-            ProtocolBox.SelectedItem = draft.Protocol;
-            TransportBox.SelectedItem = draft.Protocol.IsOneBot() ? _lastOneBotTransport : null;
+            ProtocolBox.SelectedItem = ProtocolChoice.All.FirstOrDefault(choice => choice.Kind == draft.Protocol);
+            SelectedTransport = draft.Protocol.IsOneBot() ? _lastOneBotTransport : null;
             HostBox.Text = draft.Host;
             PortBox.Value = draft.Port;
             PathBox.Text = draft.Path;
@@ -143,6 +173,11 @@ public sealed partial class SettingsPage : UserControl, IDisposable
 
     private void WireUiEvents()
     {
+        TokenBox.PasswordChanged += (_, _) =>
+        {
+            CopyTokenButton.IsEnabled = TokenBox.Password.Length > 0;
+            ResetTokenFeedback();
+        };
         ProtocolBox.SelectionChanged += ProtocolBox_SelectionChanged;
         TransportBox.SelectionChanged += TransportBox_SelectionChanged;
         HostBox.TextChanged += ConnectionTextBox_TextChanged;
@@ -156,6 +191,49 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         {
             if (!_isLoadingDraft && !_isSaving && _initialized && !_disposed) UpdateDemoModeState();
         };
+    }
+
+    private int _copyRevision;
+
+    private void ResetTokenFeedback()
+    {
+        _copyRevision++;
+        CopyTokenIcon.Symbol = Symbol.Copy;
+        TokenRow.Description = SelectedTransport == TransportMode.WebSocketClient && SelectedProtocol?.IsOneBot() == true
+            ? "Use the token required by the WebSocket server, or leave blank."
+            : "Generated automatically if left blank when saving.";
+    }
+
+    private async void CopyToken_Click(object sender, RoutedEventArgs args)
+    {
+        if (_disposed || !CopyTokenButton.IsEnabled) return;
+        var revision = ++_copyRevision;
+        var copied = TryCopySecret(() => TokenBox.Password);
+        CopyTokenIcon.Symbol = copied ? Symbol.Accept : Symbol.Copy;
+        TokenRow.Description = copied ? $"{TokenRow.Header} copied." : "Could not copy to the clipboard. Try again.";
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (!_disposed && revision == _copyRevision) ResetTokenFeedback();
+    }
+
+    private static bool TryCopySecret(Func<string> getText)
+    {
+        try
+        {
+            var text = getText();
+            if (string.IsNullOrEmpty(text)) return false;
+            var package = new DataPackage();
+            package.SetText(text);
+            return Clipboard.SetContentWithOptions(package, new ClipboardContentOptions
+            {
+                IsAllowedInHistory = false,
+                IsRoamable = false,
+            });
+        }
+        catch (Exception)
+        {
+            // Clipboard and configuration errors must not expose the secret.
+            return false;
+        }
     }
 
     private void InstallKeyboardAccelerators()
@@ -187,7 +265,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             args.Handled = true;
             if (!_isSaving)
             {
-                LoadDraft();
+                ResetOrClose();
             }
         };
         RootGrid.KeyboardAccelerators.Add(reset);
@@ -212,12 +290,10 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             var demoEnabled = DemoModeSwitch.IsOn;
             var restartForDemo = demoEnabled != environment.IsShowcaseMode;
             ValidationInfoBar.IsOpen = false;
-            var protocol = ProtocolBox.SelectedItem is ProtocolKind selectedProtocol
+            var protocol = SelectedProtocol is ProtocolKind selectedProtocol
                 ? selectedProtocol
                 : ProtocolKind.OneBotV11;
-            var transport = TransportBox.SelectedItem is TransportMode selectedTransport
-                ? selectedTransport
-                : TransportMode.WebSocketServer;
+            var transport = SelectedTransport ?? TransportMode.WebSocketServer;
             var port = double.IsFinite(PortBox.Value) && PortBox.Value is >= 1 and <= 65535
                 ? (ushort)PortBox.Value
                 : throw new InvalidOperationException("Port must be between 1 and 65535.");
@@ -292,6 +368,10 @@ public sealed partial class SettingsPage : UserControl, IDisposable
                 ValidationInfoBar.Message = "Settings saved. Restarting to switch workspaces…";
                 await ((App)Application.Current).RestartForDemoModeAsync(environment.DemoModeForNextLaunch);
             }
+            else if (_owner is SettingsWindow window)
+            {
+                window.Close();
+            }
         }
         catch (Exception exception)
         {
@@ -323,11 +403,25 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         DemoModeHint.Text = needsRestart
             ? "Save and restart to switch workspaces. Unsent message drafts will be cleared."
             : environment.IsShowcaseMode
-                ? "Demo mode is running. Turn it off and save to return to your conversations."
-                : "Turn this on and save to start the demo. A restart is required to switch workspaces.";
+                ? "Sample conversations use a separate workspace."
+                : "Try sample conversations in a separate workspace. Requires a restart.";
     }
 
-    private void Reset_Click(object sender, RoutedEventArgs e) => LoadDraft();
+    private void Reset_Click(object sender, RoutedEventArgs e) => ResetOrClose();
+
+    private void ResetOrClose()
+    {
+        if (_owner is SettingsWindow window) window.Close();
+        else LoadDraft();
+    }
+
+    private ProtocolKind? SelectedProtocol => (ProtocolBox.SelectedItem as ProtocolChoice)?.Kind;
+
+    private TransportMode? SelectedTransport
+    {
+        get => (TransportBox.SelectedItem as TransportChoice)?.Mode;
+        set => TransportBox.SelectedItem = OneBotTransportModes.FirstOrDefault(choice => choice.Mode == value);
+    }
 
     private void ProtocolBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -347,12 +441,12 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             return;
         }
 
-        if (ProtocolBox.SelectedItem is not ProtocolKind protocol || !protocol.IsOneBot())
+        if (SelectedProtocol is not ProtocolKind protocol || !protocol.IsOneBot())
         {
             return;
         }
 
-        if (TransportBox.SelectedItem is TransportMode transport)
+        if (SelectedTransport is TransportMode transport)
         {
             _lastOneBotTransport = transport;
         }
@@ -367,7 +461,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
 
     private void UpdateCompatibility()
     {
-        if (_isUpdatingCompatibility || ProtocolBox.SelectedItem is not ProtocolKind protocol)
+        if (_isUpdatingCompatibility || SelectedProtocol is not ProtocolKind protocol)
         {
             return;
         }
@@ -375,30 +469,38 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         _isUpdatingCompatibility = true;
         try
         {
-            RateLimitBox.Visibility = protocol == ProtocolKind.OneBotV11 ? Visibility.Visible : Visibility.Collapsed;
-            ApplicationIdBox.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
-            QqGuildSwitch.Visibility = protocol == ProtocolKind.QqOfficial ? Visibility.Visible : Visibility.Collapsed;
-            TokenBox.Header = protocol is ProtocolKind.QqOfficial or ProtocolKind.Feishu ? "App secret" : protocol == ProtocolKind.Discord ? "Bot token" : "Access token";
-            HeartbeatSwitch.Visibility = HeartbeatIntervalBox.Visibility = protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;
-            WebhookBox.Visibility = protocol == ProtocolKind.Milky ? Visibility.Visible : Visibility.Collapsed;
-            OneBotWebhookBox.Visibility = WebhookTimeoutBox.Visibility = protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;
-            WebhookSecretBox.Visibility = protocol == ProtocolKind.OneBotV11 ? Visibility.Visible : Visibility.Collapsed;
-            var effectiveTransport = TransportBox.SelectedItem is TransportMode selected ? selected : _lastOneBotTransport;
+            RateLimitRow.Visibility = WebhookSecretRow.Visibility =
+                protocol == ProtocolKind.OneBotV11 ? Visibility.Visible : Visibility.Collapsed;
+            ApplicationIdRow.Visibility = protocol.IsBotApi() ? Visibility.Visible : Visibility.Collapsed;
+            QqGuildRow.Visibility = protocol == ProtocolKind.QqOfficial ? Visibility.Visible : Visibility.Collapsed;
+            var credential = protocol is ProtocolKind.QqOfficial or ProtocolKind.Feishu ? "App secret"
+                : protocol == ProtocolKind.Discord ? "Bot token" : "Access token";
+            ResetTokenFeedback();
+            TokenRow.Header = credential;
+            AutomationProperties.SetName(TokenBox, credential);
+            var copyLabel = $"Copy {credential.ToLowerInvariant()}";
+            AutomationProperties.SetName(CopyTokenButton, copyLabel);
+            ToolTipService.SetToolTip(CopyTokenButton, copyLabel);
+            WebhookRow.Visibility = protocol.IsBotApi() ? Visibility.Collapsed : Visibility.Visible;
+            MilkyWebhookRow.Visibility = protocol == ProtocolKind.Milky ? Visibility.Visible : Visibility.Collapsed;
+            HeartbeatRow.Visibility = OneBotWebhookRow.Visibility = WebhookTimeoutRow.Visibility =
+                protocol.IsOneBot() ? Visibility.Visible : Visibility.Collapsed;
+            var effectiveTransport = SelectedTransport ?? _lastOneBotTransport;
             var polling = protocol == ProtocolKind.OneBotV12 && effectiveTransport == TransportMode.OneBotHttpServer;
-            HttpEventsSwitch.Visibility = HttpEventBufferBox.Visibility = polling ? Visibility.Visible : Visibility.Collapsed;
+            HttpEventsRow.Visibility = polling ? Visibility.Visible : Visibility.Collapsed;
             var reconnect = protocol.IsOneBot() && effectiveTransport == TransportMode.WebSocketClient;
-            ReconnectSwitch.Visibility = ReconnectBox.Visibility = reconnect ? Visibility.Visible : Visibility.Collapsed;
-            PathBox.Visibility = protocol.IsOneBot() && effectiveTransport != TransportMode.OneBotHttpServer
+            ReconnectRow.Visibility = reconnect ? Visibility.Visible : Visibility.Collapsed;
+            PathRow.Visibility = protocol.IsOneBot() && effectiveTransport != TransportMode.OneBotHttpServer
                 ? Visibility.Visible : Visibility.Collapsed;
             if (!protocol.IsOneBot())
             {
-                if (TransportBox.SelectedItem is TransportMode mode)
+                if (SelectedTransport is TransportMode mode)
                 {
                     _lastOneBotTransport = mode;
                 }
 
-                TransportBox.SelectedItem = null;
-                TransportBox.PlaceholderText = protocol.SelectTransport(effectiveTransport).ToString();
+                SelectedTransport = null;
+                TransportBox.PlaceholderText = protocol == ProtocolKind.Milky ? "Milky service" : "Bot API service";
                 TransportBox.IsEnabled = false;
                 PathBox.IsEnabled = false;
                 WebhookBox.IsEnabled = protocol == ProtocolKind.Milky;
@@ -409,9 +511,9 @@ public sealed partial class SettingsPage : UserControl, IDisposable
             TransportBox.PlaceholderText = "Choose a transport";
             PathBox.IsEnabled = true;
             WebhookBox.IsEnabled = false;
-            if (TransportBox.SelectedItem is not TransportMode)
+            if (SelectedTransport is null)
             {
-                TransportBox.SelectedItem = _lastOneBotTransport;
+                SelectedTransport = _lastOneBotTransport;
             }
         }
         finally
@@ -425,26 +527,26 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         var host = string.IsNullOrWhiteSpace(HostBox.Text) ? "127.0.0.1" : HostBox.Text.Trim();
         var port = double.IsFinite(PortBox.Value) && PortBox.Value is >= 1 and <= 65535 ? (int)PortBox.Value : 5700;
         var advertisedHost = string.IsNullOrWhiteSpace(AdvertisedHostBox.Text) ? host : AdvertisedHostBox.Text.Trim();
-        if (ProtocolBox.SelectedItem is ProtocolKind botApi && botApi.IsBotApi())
+        if (SelectedProtocol is ProtocolKind botApi && botApi.IsBotApi())
         {
             EndpointPreview.Text = AppPreferences.BotApiEndpointPreview(botApi, host, port);
             return;
         }
-        if (ProtocolBox.SelectedItem is ProtocolKind.Milky)
+        if (SelectedProtocol is ProtocolKind.Milky)
         {
             EndpointPreview.Text = $"HTTP API: http://{host}:{port}/api/*    Events: ws://{host}:{port}/event\nMedia URLs: http://{advertisedHost}:{port}/assets/*";
             return;
         }
 
-        if (TransportBox.SelectedItem is TransportMode.OneBotHttpServer)
+        if (SelectedTransport is TransportMode.OneBotHttpServer)
         {
-            var endpoint = ProtocolBox.SelectedItem is ProtocolKind.OneBotV12 ? "POST / · get_latest_events polling" : "GET/POST /<action>";
+            var endpoint = SelectedProtocol is ProtocolKind.OneBotV12 ? "POST / · get_latest_events polling" : "GET/POST /<action>";
             EndpointPreview.Text = $"HTTP API: http://{host}:{port} · {endpoint}\nMedia URLs: http://{advertisedHost}:{port}/assets/*";
             return;
         }
 
         var path = string.IsNullOrWhiteSpace(PathBox.Text)
-            ? ProtocolBox.SelectedItem is ProtocolKind.OneBotV12 ? "/onebot/v12/ws" : "/onebot/v11/ws"
+            ? SelectedProtocol is ProtocolKind.OneBotV12 ? "/onebot/v12/ws" : "/onebot/v11/ws"
             : PathBox.Text.Trim();
         if (path.Length == 0 || path[0] != '/')
         {

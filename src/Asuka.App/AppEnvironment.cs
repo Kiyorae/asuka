@@ -526,7 +526,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         AddLog(
             "Settings",
             "Saved",
-            $"Active identity: {activePersona.Id}; bot account: {botPersona.Id}; protocol: {Preferences.Protocol}.");
+            $"Active identity: {activePersona.Id}; bot account: {botPersona.Id}; protocol: {Preferences.Protocol.DisplayName()}.");
 
         if (wasActive && reconnect)
         {

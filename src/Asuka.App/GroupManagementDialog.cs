@@ -576,7 +576,11 @@ public sealed class GroupManagementDialog : ContentDialog, IDisposable
         }
     }
 
-    private void ShowError(Exception exception) => ShowMessage(exception.Message, InfoBarSeverity.Error);
+    private void ShowError(Exception exception)
+    {
+        _environment.ReportError("Group management failed", exception);
+        ShowMessage(exception.Message, InfoBarSeverity.Error);
+    }
 
     private void ShowMessage(string message, InfoBarSeverity severity)
     {
