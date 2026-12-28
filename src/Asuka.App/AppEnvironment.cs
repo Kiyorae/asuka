@@ -15,6 +15,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
     private const string WebhookSecretResource = "Asuka.OneBotWebhookSecret";
     private const string CredentialUser = "default";
     private readonly DispatcherQueue _dispatcher;
+    private readonly ErrorReporter? _reporter;
     private readonly SemaphoreSlim _initializeGate = new(1, 1);
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly SemaphoreSlim _disposeGate = new(1, 1);
@@ -40,8 +41,10 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
 
     public AppEnvironment(DispatcherQueue dispatcher) : this(dispatcher, new DemoLaunchOptions()) { }
 
-    internal AppEnvironment(DispatcherQueue dispatcher, DemoLaunchOptions launchOptions, DemoLaunchOptions? savedDemoMode = null)
+    internal AppEnvironment(DispatcherQueue dispatcher, DemoLaunchOptions launchOptions,
+        DemoLaunchOptions? savedDemoMode = null, ErrorReporter? reporter = null)
     {
+        _reporter = reporter;
         _dispatcher = dispatcher;
         _launchOptions = launchOptions;
         _savedDemoMode = savedDemoMode;
@@ -56,6 +59,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
     }
 
     public AsukaStore Store { get; }
+    internal ErrorReporter? Diagnostics => _reporter;
     public AssetStore Assets { get; }
     public PlatformService Platform { get; }
     public MediaService Media { get; }
@@ -354,6 +358,13 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         await DisconnectAsync(cancellationToken);
         var settings = Preferences.ToConnectionSettings();
         Media.SetEndpoint(settings.Host, settings.Port, settings.AdvertisedHost);
+        var session = CreateProtocolSession(settings);
+        await StartProtocolSessionAsync(session, settings, cancellationToken);
+    }
+
+    private ProtocolSession CreateProtocolSession(ConnectionSettings settings)
+    {
+        if (BotPersona is null) throw new InvalidOperationException("Select a bot account first.");
         IProtocolImplementation implementation = Preferences.Protocol switch
         {
             ProtocolKind.OneBotV11 => new OneBotProtocol(OneBotVersion.V11, BotPersona.Id, Platform, Media)
@@ -374,21 +385,30 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             _ => throw new InvalidOperationException("Unsupported protocol selection."),
         };
 
-        var session = new ProtocolSession(implementation, Platform, settings, Assets);
+        return new ProtocolSession(implementation, Platform, settings, Assets);
+    }
+
+    private async Task StartProtocolSessionAsync(ProtocolSession session, ConnectionSettings settings,
+        CancellationToken cancellationToken)
+    {
         session.StateChanged += OnSessionStateChanged;
         session.RoundTripTimeChanged += OnRoundTripTimeChanged;
         session.TrafficObserved += OnTrafficObserved;
+        session.ProtocolFailed += OnProtocolFailed;
         session.OutboundDeliveryFailed += OnOutboundDeliveryFailed;
         session.DeferredActionFailed += OnDeferredActionFailed;
         _session = session;
         RaisePropertyChanged(nameof(ConnectionButtonText));
         try
         {
+            var finishStartup = _reporter?.BeginStartup(ErrorReporter.Startup.Session);
             await session.StartAsync(cancellationToken);
-            AddLog("Connection", "Started", $"{implementation.DisplayName} using {settings.Transport}.");
+            finishStartup?.Invoke();
+            AddLog("Connection", "Started", $"{Preferences.Protocol.DisplayName()} using {settings.Transport}.");
         }
         catch (Exception exception)
         {
+            ReportProtocolFailure(ProtocolFailureKind.Start, null, exception);
             DetachSession(session);
             _session = null;
             await session.DisposeAsync();
@@ -416,6 +436,11 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         {
             await session.StopAsync(cancellationToken);
             AddLog("Connection", "Stopped", "Protocol transport stopped.");
+        }
+        catch (Exception error)
+        {
+            ReportProtocolFailure(ProtocolFailureKind.Stop, null, error);
+            throw;
         }
         finally
         {
@@ -908,8 +933,11 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
 
     public void ClearLogs() => RunOnUi(() => Logs.Clear());
 
-    public void ReportError(string summary, Exception exception) =>
+    public void ReportError(string summary, Exception exception)
+    {
+        _reporter?.Capture(exception);
         AddLog("Error", summary, exception.ToString());
+    }
 
     public void AddLog(string category, string summary, string detail) =>
         AddLog(new LogEntryItem(DateTimeOffset.UtcNow, category, summary, detail));
@@ -1208,19 +1236,43 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
     {
         var detail = entry.Payload.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
         var protocol = Preferences.Protocol.DisplayName();
+        var failure = ProtocolFailure.Classify(entry);
+        _reporter?.Protocol(Preferences.Protocol, Preferences.Transport, failure, entry.Direction);
         AddRawTraffic(new LogEntryItem(entry.Timestamp, "Protocol", entry.Summary, detail, entry.Direction,
-            protocol, ActivityFilter.IsFailure(entry)));
+            protocol, failure != ProtocolFailureKind.None)
+        {
+            FailureKind = failure,
+            ResponseCode = ProtocolFailure.ResponseCode(entry),
+        });
     }
 
-    private void OnOutboundDeliveryFailed(object? sender, Exception exception) =>
-        ReportError("Outbound delivery failed", exception);
+    private void OnProtocolFailed(object? sender, ProtocolFailure failure) =>
+        ReportProtocolFailure(failure.Kind, failure.Direction, failure.Error);
 
-    private void OnDeferredActionFailed(object? sender, Exception exception) =>
-        ReportError("Deferred protocol action failed", exception);
+    private void ReportProtocolFailure(ProtocolFailureKind kind, TrafficDirection? direction, Exception? error) =>
+        _reporter?.Protocol(Preferences.Protocol, Preferences.Transport, kind, direction, error);
+
+    private void OnOutboundDeliveryFailed(object? sender, Exception exception)
+    {
+        ReportProtocolFailure(ProtocolFailureKind.Delivery, TrafficDirection.OutboundEvent, exception);
+        AddLog("Error", "Outbound delivery failed", exception.ToString());
+    }
+
+    private void OnDeferredActionFailed(object? sender, Exception exception)
+    {
+        ReportProtocolFailure(ProtocolFailureKind.Deferred, TrafficDirection.InboundCall, exception);
+        AddLog("Error", "Deferred protocol action failed", exception.ToString());
+    }
 
     // Retain the full current application session. Panels filter their own views, never this history.
     // Appending also avoids shifting every retained record for each new event.
-    private void AddLog(LogEntryItem entry) => RunOnUi(() => Logs.Add(entry));
+    private void AddLog(LogEntryItem entry)
+    {
+        // Launching is emitted before the workspace exists so failed launches are visible too.
+        if (entry is not { Category: "Lifecycle", Summary: "Launching" })
+            _reporter?.Log(entry.Category, entry.Summary);
+        RunOnUi(() => Logs.Add(entry));
+    }
 
     private void AddRawTraffic(LogEntryItem entry) => RunOnUi(() => RawTraffic.Add(entry));
 
@@ -1229,6 +1281,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         session.StateChanged -= OnSessionStateChanged;
         session.RoundTripTimeChanged -= OnRoundTripTimeChanged;
         session.TrafficObserved -= OnTrafficObserved;
+        session.ProtocolFailed -= OnProtocolFailed;
         session.OutboundDeliveryFailed -= OnOutboundDeliveryFailed;
         session.DeferredActionFailed -= OnDeferredActionFailed;
     }

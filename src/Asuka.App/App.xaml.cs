@@ -7,6 +7,10 @@ namespace Asuka.App;
 public partial class App : Application, IAsyncDisposable
 {
     private readonly CancellationTokenSource _startupCancellation = new();
+    private readonly ErrorReporter? _reporter = ErrorReporter.CreateForDesktop(
+        System.Environment.GetEnvironmentVariable("ASUKA_SENTRY_DSN")
+        ?? System.Environment.GetEnvironmentVariable("SENTRY_DSN"),
+        AppStoragePaths.GetStartupSettingsPath);
     private Window? _mainWindow;
     private SplashWindow? _splash;
     private AppEnvironment? _environment;
@@ -19,8 +23,21 @@ public partial class App : Application, IAsyncDisposable
 
     public App()
     {
-        InitializeComponent();
         UnhandledException += OnUnhandledException;
+        if (_reporter is not null)
+        {
+            _reporter.StartLifecycle();
+            _reporter.Log("Lifecycle", "Launching");
+            AppDomain.CurrentDomain.UnhandledException += OnDomainError;
+            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+            TaskScheduler.UnobservedTaskException += OnUnobservedTaskError;
+        }
+        try { InitializeComponent(); }
+        catch (Exception error)
+        {
+            _reporter?.Capture(error, fatal: true);
+            throw;
+        }
     }
 
     public AppEnvironment Environment => _environment
@@ -42,6 +59,7 @@ public partial class App : Application, IAsyncDisposable
 
     private async Task LaunchWorkspaceAsync(LaunchActivatedEventArgs args)
     {
+        var finishStartup = _reporter?.BeginStartup(ErrorReporter.Startup.Workspace);
         var cancellationToken = _startupCancellation.Token;
         try
         {
@@ -59,13 +77,14 @@ public partial class App : Application, IAsyncDisposable
             }
             cancellationToken.ThrowIfCancellationRequested();
             var demo = DemoLaunchOptions.Parse(flags, System.Environment.GetEnvironmentVariable("ASUKA_DEMO"), savedDemo);
-            _environment = new AppEnvironment(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), demo, savedDemo);
+            _environment = new AppEnvironment(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), demo, savedDemo, _reporter);
             _environment.AddLog("Lifecycle", "Launching", "Starting the Asuka workspace.");
             if (ignoredDemoSetting)
                 _environment.AddLog("Settings", "Demo setting unavailable", "The saved demo mode could not be read. Launch arguments and defaults were used.");
             cancellationToken.ThrowIfCancellationRequested();
 
             var main = new MainWindow(_environment) { StartupCancellationToken = cancellationToken };
+            main.Activated += MainWindow_Activated;
             _mainWindow = main;
             _startupReady = main.StartupReady;
             main.Closed += OnMainWindowClosed;
@@ -96,6 +115,7 @@ public partial class App : Application, IAsyncDisposable
             // this task from its Loaded finally block, including recoverable errors.
             await _startupReady;
             cancellationToken.ThrowIfCancellationRequested();
+            finishStartup?.Invoke();
             try
             {
                 await StartupMotion.NextFrameAsync(cancellationToken);
@@ -135,7 +155,9 @@ public partial class App : Application, IAsyncDisposable
         catch (Exception exception)
         {
             if (_shutdownRequested) return;
-            _environment?.ReportError("Startup failed", exception);
+            _reporter?.Log("Lifecycle", "Startup failed");
+            if (_environment is null) _reporter?.Capture(exception);
+            else _environment.ReportError("Startup failed", exception);
             ShowStartupFailure(exception);
         }
     }
@@ -176,8 +198,21 @@ public partial class App : Application, IAsyncDisposable
     private void OnStartupMotionFailed(object? sender, Exception exception) =>
         _environment?.ReportError("Startup animation unavailable; using a still presentation", exception);
 
+    private bool? _active;
+
+    private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+    {
+        var active = args.WindowActivationState != WindowActivationState.Deactivated;
+        if (_active == active || _shutdownRequested) return;
+        _active = active;
+        _reporter?.Log("Lifecycle", active ? "Activated" : "Deactivated");
+    }
+
+    private void OnProcessExit(object? sender, EventArgs args) => _reporter?.EndSession();
+
     private async void OnMainWindowClosed(object sender, WindowEventArgs args)
     {
+        if (sender is Window window) window.Activated -= MainWindow_Activated;
         _mainWindow = null;
         try { await DisposeAsync(); }
         catch (Exception exception)
@@ -188,8 +223,19 @@ public partial class App : Application, IAsyncDisposable
         }
     }
 
-    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args) =>
+    private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)
+    {
+        _reporter?.Capture(args.Exception, fatal: !args.Handled);
         _environment?.ReportError("Unhandled UI error", args.Exception);
+    }
+
+    private void OnDomainError(object sender, System.UnhandledExceptionEventArgs args)
+    {
+        if (args.ExceptionObject is Exception error) _reporter?.Capture(error, args.IsTerminating);
+    }
+
+    private void OnUnobservedTaskError(object? sender, UnobservedTaskExceptionEventArgs args) =>
+        _reporter?.Capture(args.Exception.GetBaseException());
 
     internal async Task RestartForDemoModeAsync(DemoLaunchOptions options)
     {
@@ -204,9 +250,21 @@ public partial class App : Application, IAsyncDisposable
             // Windows rejects the restart (for example, when not foreground).
             if (_environment is { } environment) await environment.DisconnectAsync();
             if (_shutdownRequested || _mainWindow is null) return;
+            _reporter?.Log("Lifecycle", "Restarting");
+            _reporter?.EndSession();
             var failure = AppInstance.Restart(arguments);
             // A successful restart terminates this process and never returns.
             throw new InvalidOperationException($"Windows could not restart Asuka ({failure}). The demo mode setting is saved; close and reopen Asuka to apply it.");
+        }
+        catch (Exception error)
+        {
+            if (!_shutdownRequested)
+            {
+                _reporter?.StartLifecycle();
+                _reporter?.Log("Lifecycle", "Restart failed");
+                _reporter?.Capture(error);
+            }
+            throw;
         }
         finally { _restartInProgress = false; }
     }
@@ -224,6 +282,25 @@ public partial class App : Application, IAsyncDisposable
     }
 
     private async Task DisposeCoreAsync()
+    {
+        try { await DisposeWorkspaceAsync(); }
+        catch (Exception error)
+        {
+            _reporter?.Capture(error);
+            _reporter?.EndSession(Sentry.SessionEndStatus.Abnormal);
+            throw;
+        }
+        finally
+        {
+            UnhandledException -= OnUnhandledException;
+            AppDomain.CurrentDomain.UnhandledException -= OnDomainError;
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+            TaskScheduler.UnobservedTaskException -= OnUnobservedTaskError;
+            _reporter?.Dispose();
+        }
+    }
+
+    private async Task DisposeWorkspaceAsync()
     {
         // Do not WaitAsync with the canceled token here. Initialization must finish
         // releasing its gates before AppEnvironment disposes those gates/storage.

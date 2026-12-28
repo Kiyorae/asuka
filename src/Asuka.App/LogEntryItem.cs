@@ -13,6 +13,9 @@ public sealed class LogEntryItem(
     bool isError = false)
 {
     private string? _searchText;
+    internal Guid EventId { get; } = Guid.NewGuid();
+    internal ProtocolFailureKind FailureKind { get; init; }
+    internal long? ResponseCode { get; init; }
     public DateTimeOffset Timestamp { get; } = timestamp;
     public string Category { get; } = category;
     public string Summary { get; } = summary;

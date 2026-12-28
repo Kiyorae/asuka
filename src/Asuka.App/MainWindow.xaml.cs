@@ -2801,7 +2801,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ShowError(Exception exception) => ShowErrorMessage(exception.Message);
+    private void ShowError(Exception exception)
+    {
+        // Some commands only surface errors in the UI. Previously logged exceptions are deduplicated.
+        _environment.Diagnostics?.Capture(exception);
+        ShowErrorMessage(exception.Message);
+    }
 
     private void ShowErrorMessage(string message)
     {

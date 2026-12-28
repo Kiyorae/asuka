@@ -35,6 +35,18 @@ Install the .NET SDK selected by `global.json`, Windows SDK 10.0.26100, and the 
 
 Run the repository checks with `./scripts/check.ps1`. To explore the app with sample conversations in a separate workspace, run `./scripts/run-demo.ps1`.
 
+## Sentry diagnostics
+
+Asuka includes the public client DSN for `balconyjh/asuka-windows` in `ErrorReporter.cs`. No environment variable is required. To use another project, set `ASUKA_SENTRY_DSN` or `SENTRY_DSN` before launch. The app-specific variable takes precedence. An invalid override or `ASUKA_SENTRY_DSN=off` disables reporting. Keep credentials, CLI tokens and one-time handoff codes out of the repository.
+
+Diagnostics default to on. Switch them off in **Settings → About** to stop new reports across restarts. This preference is shared by the normal and demo workspaces. Asuka samples the duration of workspace and protocol startup at 100% in Debug (`development`) and 10% in Release (`production`).
+
+Release Health tracks a fresh session per run without a persistent device identifier. Sentry Logs receives fixed event names for startup, window activation, navigation, workspace operations, connection changes, restarts and shutdown. Protocol traffic is counted by protocol, transport and direction. Logs are batched for up to five seconds or 100 entries and flushed on shutdown. Turning off diagnostics discards unsent log batches.
+
+Protocol errors include connection and retry failures, malformed frames, rejected requests, failed replies, gateway failures, delivery failures and background tasks. Repeated failures with the same protocol, transport, direction and failure kind are counted in Logs, with at most one error event per minute per key. Normal cancellations and OneBot asynchronous acknowledgements are excluded.
+
+Reports are always redacted on the device. Error reports include the exception type, Asuka class and method names, available line numbers, release and severity. They exclude exception messages, chat text, local paths, headers, user profiles, attachments and protocol payloads. The local activity log retains its existing details. Enable **Prevent Storing of IP Addresses** on the Sentry project to suppress IP storage. Sentry can still derive country, region and city from the connection. [Sentry documents separate controls for geographic information](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/#geographic-information).
+
 ## Project documentation
 
 - Simulated users, bot accounts, conversations, and groups. [Domain model](docs/DOMAIN.md)
