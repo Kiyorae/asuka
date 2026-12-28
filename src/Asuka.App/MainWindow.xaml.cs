@@ -215,21 +215,6 @@ public sealed partial class MainWindow : Window
             RefreshInlineConsole();
             UpdatePanePresentation();
             UpdateUtilityPanels();
-            if (!StartupCancellationToken.CanBeCanceled && !_pageTransitionRunning && _navigation.Revision == 0)
-            {
-                var motionToken = RestartMotion(ref _pageMotionCancellation);
-                await Task.WhenAll(
-                    FluentMotion.EnterAsync(
-                        PageFor(_navigation.CurrentPage),
-                        new System.Numerics.Vector3(0, 16, 0),
-                        TimeSpan.FromMilliseconds(200),
-                        cancellationToken: motionToken),
-                    FluentMotion.EnterAsync(
-                        PageHeaderContent,
-                        new System.Numerics.Vector3(0, 16, 0),
-                        TimeSpan.FromMilliseconds(200),
-                        cancellationToken: motionToken));
-            }
             StartShowcasePlayback();
         }
         catch (OperationCanceledException) when (StartupCancellationToken.IsCancellationRequested)
@@ -255,6 +240,7 @@ public sealed partial class MainWindow : Window
         ++_consolePanelTransitionVersion;
         _navigation.Request(_navigation.CurrentPage);
         CancelMotion(ref _pageMotionCancellation);
+        CancelMotion(ref _paneDetailsCancellation);
         CancelMotion(ref _protocolMotionCancellation);
         CancelMotion(ref _consoleMotionCancellation);
         ClearQueuedNavigationFocus();
@@ -292,11 +278,7 @@ public sealed partial class MainWindow : Window
         }
 
         _paneDetailsVisible = showDetails;
-        ConnectionDetailsPanel.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
-        ProfileDetailsPanel.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
-        ProfileChevron.Visibility = showDetails ? Visibility.Visible : Visibility.Collapsed;
-        ProfileButton.HorizontalAlignment = showDetails ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-        ProfileButton.Width = showDetails ? double.NaN : 40;
+        _ = SetPaneDetailsAsync(showDetails);
     }
 
     private void WorkspaceLayout_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -691,12 +673,7 @@ public sealed partial class MainWindow : Window
                 var motionToken = RestartMotion(ref _pageMotionCancellation);
                 _pageTransitionEntering = false;
                 previousPage.IsHitTestVisible = false;
-                // A neutral exit allows a rapid reversal to pick the correct latest direction.
-                await Task.WhenAll(
-                    FluentMotion.ExitAsync(previousPage, System.Numerics.Vector3.Zero,
-                        TimeSpan.FromMilliseconds(90), cancellationToken: motionToken),
-                    FluentMotion.ExitAsync(PageHeaderContent, System.Numerics.Vector3.Zero,
-                        TimeSpan.FromMilliseconds(90), cancellationToken: motionToken));
+                await FadeOutPageAsync(previousPage, motionToken);
                 if (_closed) return;
 
                 var tag = _navigation.RequestedPage;
@@ -711,12 +688,7 @@ public sealed partial class MainWindow : Window
                 var currentPage = PageFor(tag);
                 currentPage.IsHitTestVisible = false;
                 _pageTransitionEntering = true;
-                var offset = new System.Numerics.Vector3(24 * direction, 0, 0);
-                await Task.WhenAll(
-                    FluentMotion.EnterAsync(currentPage, offset, TimeSpan.FromMilliseconds(180),
-                        cancellationToken: motionToken, resumeFromCurrentState: direction == 0),
-                    FluentMotion.EnterAsync(PageHeaderContent, offset, TimeSpan.FromMilliseconds(180),
-                        cancellationToken: motionToken, resumeFromCurrentState: direction == 0));
+                await EnterPageAsync(currentPage, direction, motionToken);
                 _pageTransitionEntering = false;
                 if (_closed) return;
 
@@ -777,7 +749,6 @@ public sealed partial class MainWindow : Window
         {
             SettingsPageHost.LoadDraft();
         }
-
         UpdatePageHeader();
     }
 
@@ -792,6 +763,12 @@ public sealed partial class MainWindow : Window
 
     private void UpdatePageHeader()
     {
+        var settings = _navigation.CurrentPage == "settings";
+        WorkspaceHeader.MaxWidth = settings ? 1000 : double.PositiveInfinity;
+        PageIconHost.Visibility = ChatSubtitleText.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        PageHeaderContent.ColumnSpacing = settings ? 0 : 12;
+        ShowcaseControls.Visibility = _environment.IsShowcaseMode && _navigation.CurrentPage == "messages"
+            ? Visibility.Visible : Visibility.Collapsed;
         GroupMembersButton.Visibility = _navigation.CurrentPage == "messages" && _environment.SelectedChat?.Scene == ChatScene.Group
             ? Visibility.Visible : Visibility.Collapsed;
         GroupMembersButton.IsEnabled = _environment.CurrentPersona is not null;
@@ -831,7 +808,7 @@ public sealed partial class MainWindow : Window
                         ? $"{_environment.SelectedChatSubtitle} · Not joined; view only"
                         : _environment.SelectedChatSubtitle;
                 RoundTripTextBlock.Text = _environment.RoundTripText;
-                RoundTripTextBlock.Visibility = Visibility.Visible;
+                RoundTripTextBlock.Visibility = _environment.IsShowcaseMode ? Visibility.Collapsed : Visibility.Visible;
                 break;
         }
     }
@@ -966,6 +943,7 @@ public sealed partial class MainWindow : Window
         if (_protocolPaneOverlay != useOverlayProtocol)
         {
             _protocolPaneOverlay = useOverlayProtocol;
+            ProtocolPanel.Style = (Style)RootGrid.Resources[useOverlayProtocol ? "OverlayInspector" : "DockedInspector"];
             Grid.SetColumn(ProtocolPanel, useOverlayProtocol ? 0 : 1);
             Grid.SetColumnSpan(ProtocolPanel, useOverlayProtocol ? 2 : 1);
             ProtocolPanel.HorizontalAlignment = useOverlayProtocol
@@ -1908,13 +1886,13 @@ public sealed partial class MainWindow : Window
         if (hasNewMessages && MessageList.Items.Count > 0)
         {
             if (_environment.IsShowcaseMode) FollowShowcaseMessages();
-            else MessageList.ScrollIntoView(MessageList.Items[MessageList.Items.Count - 1], ScrollIntoViewAlignment.Leading);
+            else ScrollTranscriptToEnd();
         }
     }
 
     private void RefreshMessageVisuals()
     {
-        var animateNewItems = _loaded && _navigation.CurrentPage == "messages";
+        var animateNewItems = _loaded && !_pageTransitionRunning && _navigation.CurrentPage == "messages";
         var newContainers = new List<ListViewItem>();
         var activeIds = _environment.Messages.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var removedId in _messageRows.Keys.Where(id => !activeIds.Contains(id)).ToArray())
@@ -1937,29 +1915,29 @@ public sealed partial class MainWindow : Window
             {
                 if (row is not null) MessageList.Items.Remove(row.Container);
                 var reactions = new StackPanel();
-                var body = new StackPanel
-                {
-                    Spacing = 6,
-                    RequestedTheme = item.UseDefaultForeground ? ElementTheme.Default : ElementTheme.Dark,
-                };
+                var body = new StackPanel();
                 body.Children.Add(BuildMessageContent(item));
                 body.Children.Add(reactions);
                 var panel = new StackPanel { MaxWidth = 720, HorizontalAlignment = item.Alignment, Spacing = 3 };
-                var meta = new TextBlock { Text = item.Meta, Opacity = 0.62, HorizontalAlignment = item.MetaAlignment };
-                panel.Children.Add(meta);
-                panel.Children.Add(new Border
+                var meta = new TextBlock
                 {
-                    Background = item.BubbleBrush,
-                    CornerRadius = new CornerRadius(12),
-                    Padding = new Thickness(12, 8, 12, 8),
-                    Child = body,
+                    Text = item.Meta,
+                    Style = (Style)Application.Current.Resources["MessageByline"],
+                    HorizontalAlignment = item.MetaAlignment,
+                };
+                panel.Children.Add(meta);
+                panel.Children.Add(new ContentPresenter
+                {
+                    HorizontalAlignment = item.Alignment,
+                    Style = (Style)Application.Current.Resources[item.IsOutgoing ? "OutgoingBubble" : "IncomingBubble"],
+                    Content = body,
                 });
                 row = new MessageRow(new ListViewItem
                 {
                     Content = panel,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    Padding = new Thickness(0),
-                    Margin = new Thickness(0, 3, 0, 3),
+                    // Keep both the byline and bubble inside WinUI's inset hover and selection background.
+                    Padding = new Thickness(12, 6, 12, 6),
                 }, key, reactions, meta);
                 _messageRows[item.Id] = row;
             }
@@ -1972,7 +1950,12 @@ public sealed partial class MainWindow : Window
             row.Reactions.Children.Clear();
             if (!item.Message.IsRecalled && item.Reactions.Count > 0 && _environment.Capabilities.SupportsReactions(item.Message.Scene))
             {
-                row.Reactions.Children.Add(CreateReactionBar(item));
+                var bar = CreateReactionBar(item);
+                if (bar.Children.Count > 0)
+                {
+                    bar.Margin = new Thickness(0, 6, 0, 0);
+                    row.Reactions.Children.Add(bar);
+                }
             }
 
             if (position >= MessageList.Items.Count || !ReferenceEquals(MessageList.Items[position], container))
@@ -1994,16 +1977,7 @@ public sealed partial class MainWindow : Window
             _renderedMessageIds.Add(item.Id);
         }
 
-        var animatedContainers = newContainers.TakeLast(8).ToArray();
-        for (var index = 0; index < animatedContainers.Length; index++)
-        {
-            _ = FluentMotion.EnterAsync(
-                animatedContainers[index],
-                new System.Numerics.Vector3(0, 12, 0),
-                TimeSpan.FromMilliseconds(180),
-                TimeSpan.FromMilliseconds(index * 18),
-                0.99f);
-        }
+        AnimateNewMessages(newContainers);
     }
 
     private MessageItem? SelectedMessage() => MessageList.SelectedItem switch
@@ -2015,54 +1989,68 @@ public sealed partial class MainWindow : Window
 
     private UIElement BuildMessageContent(MessageItem item)
     {
-        var foreground = item.UseDefaultForeground ? null : item.ForegroundBrush;
         if (item.Message.IsRecalled)
         {
             var recalled = new TextBlock
             {
                 Text = item.Text,
                 FontStyle = Windows.UI.Text.FontStyle.Italic,
-                Opacity = foreground is null ? 0.72 : 1,
+                Opacity = 0.82,
             };
-            if (foreground is not null) recalled.Foreground = foreground;
             return recalled;
         }
 
         var content = new StackPanel { Spacing = 6 };
         foreach (var reply in item.Message.Content.OfType<ReplySegment>())
         {
-            content.Children.Add(CreateReplyPreview(reply, foreground));
+            content.Children.Add(CreateReplyPreview(reply));
         }
+        TextBlock? line = null;
         foreach (var segment in item.Message.Content.Where(segment => segment is not ReplySegment))
         {
-            content.Children.Add(BuildSegmentContent(segment, foreground));
+            var element = BuildSegmentContent(segment);
+            if (element is TextBlock text && segment is TextSegment or FaceSegment { IsLarge: false })
+            {
+                if (line is not null)
+                {
+                    line.Text += text.Text;
+                    continue;
+                }
+
+                line = text;
+            }
+            else
+            {
+                line = null;
+            }
+
+            content.Children.Add(element);
         }
 
         return content;
     }
 
-    private UIElement BuildSegmentContent(MessageSegment segment, Brush? foreground = null) => segment switch
+    private UIElement BuildSegmentContent(MessageSegment segment) => segment switch
     {
-        TextSegment text => MessageTextRenderer.Render(text.Text, foreground),
-        MentionSegment mention => CreateSegmentBadge(mention.UserId is null ? "@everyone" : $"@{mention.UserId}", foreground),
-        FaceSegment face => CreateSegmentBadge(face.Name is null ? $"Emoji {face.Id}" : face.Name, foreground),
-        ImageSegment image => CreateImagePreview(image.Asset, foreground),
+        TextSegment text => MessageTextRenderer.Render(text.Text),
+        MentionSegment mention => CreateSegmentBadge(mention.UserId is null ? "@everyone" : $"@{mention.UserId}"),
+        FaceSegment face => CreateFaceText(face),
+        ImageSegment image => CreateImagePreview(image.Asset),
         RecordSegment record => CreateAudioPreview(record.Asset),
         AudioSegment audio => CreateAudioPreview(audio.Asset),
-        LocationSegment location => CreateQuotedText($"{location.Title}\n{location.Content}\n{location.Latitude:0.######}, {location.Longitude:0.######}", foreground),
+        LocationSegment location => CreateQuotedText($"{location.Title}\n{location.Content}\n{location.Latitude:0.######}, {location.Longitude:0.######}"),
         VideoSegment video => CreateVideoPreview(video),
         FileSegment file => CreateAssetButton(file.Asset, $"Open file · {file.Asset.Name}"),
-        ReplySegment reply => CreateReplyPreview(reply, foreground),
-        PokeSegment poke => CreateSegmentBadge(poke.UserId is null ? "Nudge" : $"Nudge {poke.UserId}", foreground),
-        ForwardSegment forward => CreateForwardPreview(forward, foreground),
-        UnsupportedSegment unsupported => CreateQuotedText($"Unsupported segment: {unsupported.Type}", foreground),
-        _ => CreateQuotedText(segment.TextPreview, foreground),
+        ReplySegment reply => CreateReplyPreview(reply),
+        PokeSegment poke => CreateSegmentBadge(poke.UserId is null ? "Nudge" : $"Nudge {poke.UserId}"),
+        ForwardSegment forward => CreateForwardPreview(forward),
+        UnsupportedSegment unsupported => CreateQuotedText($"Unsupported segment: {unsupported.Type}"),
+        _ => CreateQuotedText(segment.TextPreview),
     };
 
-    private static Border CreateSegmentBadge(string text, Brush? foreground = null)
+    private static Border CreateSegmentBadge(string text)
     {
         var label = new TextBlock { Text = text };
-        if (foreground is not null) label.Foreground = foreground;
         return new Border
         {
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -2073,10 +2061,22 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private static Border CreateQuotedText(string text, Brush? foreground = null)
+    private static TextBlock CreateFaceText(FaceSegment face)
     {
-        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = foreground is null ? 0.75 : 1 };
-        if (foreground is not null) label.Foreground = foreground;
+        var glyph = FaceGlyph(face.Id);
+        var block = new TextBlock
+        {
+            Text = glyph ?? $"[{face.Name ?? face.Id}]",
+            TextWrapping = TextWrapping.Wrap,
+            IsTextSelectionEnabled = true,
+        };
+        if (glyph is not null && face.IsLarge) block.FontSize = 32;
+        return block;
+    }
+
+    private static Border CreateQuotedText(string text)
+    {
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         return new Border
         {
             Padding = new Thickness(9, 6, 9, 6),
@@ -2086,11 +2086,11 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private UIElement CreateImagePreview(Asset asset, Brush? foreground = null)
+    private UIElement CreateImagePreview(Asset asset)
     {
         if (!_environment.Assets.Exists(asset.Id))
         {
-            return CreateQuotedText($"Image unavailable · {asset.Name}", foreground);
+            return CreateQuotedText($"Image unavailable · {asset.Name}");
         }
 
         var image = new Image
@@ -2127,7 +2127,7 @@ public sealed partial class MainWindow : Window
         return button;
     }
 
-    private static Expander CreateForwardPreview(ForwardSegment forward, Brush? foreground = null)
+    private static Expander CreateForwardPreview(ForwardSegment forward)
     {
         var nodes = new StackPanel { Spacing = 5 };
         foreach (var node in forward.Nodes)
@@ -2137,7 +2137,6 @@ public sealed partial class MainWindow : Window
                 Text = $"{node.SenderName}: {node.Content.TextPreview()}",
                 TextWrapping = TextWrapping.Wrap,
             };
-            if (foreground is not null) label.Foreground = foreground;
             nodes.Children.Add(label);
         }
 
@@ -2405,7 +2404,7 @@ public sealed partial class MainWindow : Window
             ? "Importing…"
             : Volatile.Read(ref _sendInProgress) != 0 ? "Sending…" : string.Empty;
         SendStatusText.Text = sendStatusText;
-        if (_loaded
+        if (_loaded && !_pageTransitionRunning
             && sendStatusText.Length > 0
             && !string.Equals(sendStatusText, _lastSendStatusText, StringComparison.Ordinal))
         {

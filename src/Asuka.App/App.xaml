@@ -5,12 +5,50 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="SentMessageFill" Color="#175FAF" />
+                    <SolidColorBrush x:Key="SentMessageText" Color="White" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="SentMessageFill" Color="#1064C1" />
+                    <SolidColorBrush x:Key="SentMessageText" Color="White" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="SentMessageFill" Color="{ThemeResource SystemColorHighlightColor}" />
+                    <SolidColorBrush x:Key="SentMessageText" Color="{ThemeResource SystemColorHighlightTextColor}" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
 
             <Thickness x:Key="AsukaPagePadding">20</Thickness>
-            <CornerRadius x:Key="AsukaCardCornerRadius">12</CornerRadius>
+            <CornerRadius x:Key="AsukaCardCornerRadius">8</CornerRadius>
+            <Style x:Key="MessageByline" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="IncomingBubble" TargetType="ContentPresenter">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Padding" Value="11,7" />
+                <Setter Property="CornerRadius" Value="12" />
+            </Style>
+            <Style x:Key="OutgoingBubble" TargetType="ContentPresenter" BasedOn="{StaticResource IncomingBubble}">
+                <Setter Property="Background" Value="{ThemeResource SentMessageFill}" />
+                <Setter Property="Foreground" Value="{ThemeResource SentMessageText}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentControlElevationBorderBrush}" />
+            </Style>
+            <Style x:Key="MessageQuote" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="3,0,0,0" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Padding" Value="10,8" />
+            </Style>
 
             <Style x:Key="AsukaCardStyle" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />

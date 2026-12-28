@@ -15,6 +15,34 @@ internal static class FluentMotion
 {
     private static readonly ConditionalWeakTable<UIElement, PulseState> Pulses = new();
 
+    // Retarget opacity in place without disturbing an in-flight translation or scale.
+    internal static Task FadeAsync(
+        bool visible,
+        TimeSpan duration,
+        CancellationToken cancellationToken,
+        params UIElement[] elements)
+    {
+        if (cancellationToken.IsCancellationRequested) return Task.CompletedTask;
+
+        var animate = duration > TimeSpan.Zero && AreAnimationsEnabled;
+        foreach (var element in elements)
+        {
+            if (animate)
+            {
+                element.OpacityTransition ??= new ScalarTransition();
+                element.OpacityTransition.Duration = duration;
+            }
+            else
+            {
+                element.OpacityTransition = null;
+            }
+
+            element.Opacity = visible ? 1 : 0;
+        }
+
+        return animate ? WaitForTransitionAsync(duration, cancellationToken) : Task.CompletedTask;
+    }
+
     public static async Task EnterAsync(
         UIElement element,
         Vector3 offset,

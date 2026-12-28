@@ -7,8 +7,6 @@ using System.Text.Json.Serialization;
 using Asuka.Core;
 using Asuka.Protocols;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage;
 
 namespace Asuka.App;
@@ -120,13 +118,7 @@ public sealed class MessageItem(Message message, User? sender, bool isCurrentPer
     public string Meta => (IsEssence ? "★ Essence  ·  " : string.Empty) + $"{Sender}  ·  {TimeText}";
     public HorizontalAlignment Alignment => isCurrentPersona ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public HorizontalAlignment MetaAlignment => Alignment;
-    public Brush BubbleBrush => new SolidColorBrush(isCurrentPersona
-        ? Windows.UI.Color.FromArgb(255, 31, 111, 235)
-        : Windows.UI.Color.FromArgb(28, 128, 128, 128));
-    public Brush ForegroundBrush => new SolidColorBrush(isCurrentPersona
-        ? Microsoft.UI.Colors.White
-        : Microsoft.UI.Colors.Transparent);
-    public bool UseDefaultForeground => !isCurrentPersona;
+    public bool IsOutgoing => isCurrentPersona;
     public string AccessibilityLabel => $"Message from {Sender} at {TimeText}: {Text}";
 }
 

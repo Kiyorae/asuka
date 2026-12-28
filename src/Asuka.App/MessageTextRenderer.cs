@@ -9,23 +9,22 @@ namespace Asuka.App;
 
 internal static class MessageTextRenderer
 {
-    internal static UIElement Render(string text, Brush? foreground = null)
+    internal static UIElement Render(string text)
     {
         var blocks = MessageTextBlocks.Parse(text);
-        if (blocks.Count == 1 && !blocks[0].IsCode) return PlainText(blocks[0].Text, foreground);
+        if (blocks.Count == 1 && !blocks[0].IsCode) return PlainText(blocks[0].Text);
         var content = new StackPanel { Spacing = 6 };
-        foreach (var block in blocks) content.Children.Add(block.IsCode ? CodeBlock(block, foreground) : PlainText(block.Text, foreground));
+        foreach (var block in blocks) content.Children.Add(block.IsCode ? CodeBlock(block) : PlainText(block.Text));
         return content;
     }
 
-    private static TextBlock PlainText(string text, Brush? foreground)
+    private static TextBlock PlainText(string text)
     {
         var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        if (foreground is not null) block.Foreground = foreground;
         return block;
     }
 
-    private static Border CodeBlock(MessageTextBlock block, Brush? foreground)
+    private static Border CodeBlock(MessageTextBlock block)
     {
         var code = new TextBlock
         {
@@ -35,7 +34,6 @@ internal static class MessageTextRenderer
             TextWrapping = TextWrapping.NoWrap,
             IsTextSelectionEnabled = true,
         };
-        if (foreground is not null) code.Foreground = foreground;
         AutomationProperties.SetName(code, block.Language is null ? "Code block" : $"{block.Language} code block");
         var scroller = new ScrollViewer
         {
@@ -56,7 +54,7 @@ internal static class MessageTextRenderer
             Text = block.Language ?? "Code",
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
-            Opacity = foreground is null ? 0.72 : 1,
+            Opacity = 0.82,
         });
         var copy = new Button { Content = "Copy code", IsEnabled = block.Text.Length > 0, Padding = new Thickness(8, 3, 8, 3) };
         AutomationProperties.SetName(copy, "Copy code");

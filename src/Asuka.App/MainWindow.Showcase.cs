@@ -67,8 +67,9 @@ public sealed partial class MainWindow
     private void UpdateShowcaseControls()
     {
         if (!_environment.IsShowcaseMode || ShowcaseControls is null) return;
-        ShowcaseControls.Visibility = Visibility.Visible;
-        ShowcasePauseButton.Content = _showcasePlaying ? "Pause" : "Resume";
+        ShowcaseControls.Visibility = _navigation.CurrentPage == "messages" ? Visibility.Visible : Visibility.Collapsed;
+        ShowcasePauseButton.Label = _showcasePlaying ? "Pause" : "Resume";
+        ShowcasePauseIcon.Symbol = _showcasePlaying ? Symbol.Pause : Symbol.Play;
         ShowcaseStatusText.Text = $"Demo · {(_showcasePlaying ? "playing" : "paused")} · {_environment.ShowcaseInterval.TotalSeconds:0.#} s / message";
         ConnectionActionIcon.Glyph = _showcasePlaying ? "\uE769" : "\uE768";
         ConnectionStatusLabel.Text = _showcasePlaying ? "Demo · playing locally" : "Demo · paused";
@@ -104,7 +105,7 @@ public sealed partial class MainWindow
         if (scroll is null) return;
         _showcaseScrollChatId = _environment.SelectedChat?.Id;
         _showcaseScrollHeight = scroll.ScrollableHeight;
-        _ = scroll.ChangeView(null, scroll.ScrollableHeight, null, disableAnimation: false);
+        _ = scroll.ChangeView(null, scroll.ScrollableHeight, null, disableAnimation: true);
     }
 
     private static ScrollViewer? FindMessageScrollViewer(DependencyObject root)

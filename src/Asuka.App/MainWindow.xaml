@@ -3,12 +3,27 @@
     x:Class="Asuka.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
     xmlns:local="using:Asuka.App">
     <Window.SystemBackdrop>
-        <MicaBackdrop />
+        <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>
 
     <Grid x:Name="RootGrid" Background="Transparent">
+        <Grid.Resources>
+            <x:Double x:Key="ConversationWidth">960</x:Double>
+            <Style x:Key="DockedInspector" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1,0,0,0" />
+            </Style>
+            <Style x:Key="OverlayInspector" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource AcrylicInAppFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
+                <Setter Property="BorderThickness" Value="1,1,0,1" />
+                <Setter Property="CornerRadius" Value="8,0,0,8" />
+            </Style>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -27,6 +42,7 @@
 
         <NavigationView
             x:Name="AppNavigationView"
+            ItemInvoked="AppNavigationView_ItemInvoked"
             Grid.Row="1"
             Background="Transparent"
             CompactPaneLength="48"
@@ -37,6 +53,9 @@
             IsTitleBarAutoPaddingEnabled="False"
             OpenPaneLength="256"
             PaneDisplayMode="Left">
+            <NavigationView.Resources>
+                <CornerRadius x:Key="NavigationViewContentGridCornerRadius">8,0,0,8</CornerRadius>
+            </NavigationView.Resources>
             <!-- Keep the native inline pane: opening it reserves space for the workspace. -->
             <NavigationView.PaneCustomContent>
                 <Grid Height="64" Margin="4,4,4,8">
@@ -151,7 +170,14 @@
                     Content="Settings"
                     Tag="settings">
                     <NavigationViewItem.Icon>
-                        <FontIcon x:Name="SettingsNavigationIcon" Glyph="&#xE713;" />
+                        <AnimatedIcon x:Name="SettingsNavigationIcon">
+                            <AnimatedIcon.Source>
+                                <animatedvisuals:AnimatedSettingsVisualSource />
+                            </AnimatedIcon.Source>
+                            <AnimatedIcon.FallbackIconSource>
+                                <FontIconSource Glyph="&#xE713;" />
+                            </AnimatedIcon.FallbackIconSource>
+                        </AnimatedIcon>
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
@@ -230,7 +256,7 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <Grid Margin="28,20,28,0" ColumnSpacing="16">
+                        <Grid x:Name="WorkspaceHeader" Margin="28,20,28,0" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -271,14 +297,20 @@
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Style="{StaticResource CaptionTextBlockStyle}"
                                         Text="RTT unavailable" />
-                                    <StackPanel x:Name="ShowcaseControls" Margin="0,8,0,0" Spacing="5" Visibility="Collapsed">
-                                        <TextBlock x:Name="ShowcaseStatusText" Style="{StaticResource CaptionTextBlockStyle}" Text="Demo" />
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Button Content="Group" Click="ShowcaseGroup_Click" />
-                                            <Button Content="Private" Click="ShowcasePrivate_Click" />
-                                            <Button x:Name="ShowcasePauseButton" Content="Pause" Click="ShowcasePause_Click" />
-                                            <CheckBox x:Name="ShowcaseFollowCheckBox" Content="Follow new messages" IsChecked="True" VerticalAlignment="Center" />
-                                        </StackPanel>
+                                    <StackPanel x:Name="ShowcaseControls" Margin="0,4,0,0" Spacing="4" Visibility="Collapsed">
+                                        <TextBlock x:Name="ShowcaseStatusText" Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                        <CommandBar DefaultLabelPosition="Right" Background="Transparent"
+                                                    HorizontalAlignment="Left" IsDynamicOverflowEnabled="True">
+                                            <AppBarButton Label="Group" Icon="People" Click="ShowcaseGroup_Click" />
+                                            <AppBarButton Label="Private" Icon="Contact" Click="ShowcasePrivate_Click" />
+                                            <AppBarSeparator />
+                                            <AppBarButton x:Name="ShowcasePauseButton" Label="Pause" Click="ShowcasePause_Click">
+                                                <AppBarButton.Icon><SymbolIcon x:Name="ShowcasePauseIcon" Symbol="Pause" /></AppBarButton.Icon>
+                                            </AppBarButton>
+                                            <AppBarToggleButton x:Name="ShowcaseFollowCheckBox" Icon="GoToStart" Label="Follow" IsChecked="True"
+                                                                AutomationProperties.Name="Follow new messages" ToolTipService.ToolTip="Follow new messages" />
+                                        </CommandBar>
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
@@ -321,17 +353,27 @@
                         <Grid
                             x:Name="MessagesPage"
                             Grid.Row="1"
-                            Padding="28,8,28,20">
+                            Padding="0,8,0,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Grid x:Name="MessageSurface" Margin="0,8,0,0">
+                            <Grid x:Name="MessageSurface" Grid.RowSpan="2" Margin="28,8,28,0"
+                                  MaxWidth="{StaticResource ConversationWidth}">
                                 <ListView
                                     x:Name="MessageList"
+                                    Loaded="MessageList_Loaded"
                                     AutomationProperties.Name="Message transcript"
-                                    SelectionMode="Single" />
+                                    SelectionMode="Single">
+                                    <ListView.Footer>
+                                        <Border x:Name="TranscriptTail" IsHitTestVisible="False"
+                                                AutomationProperties.AccessibilityView="Raw" />
+                                    </ListView.Footer>
+                                    <ListView.ItemContainerTransitions>
+                                        <TransitionCollection />
+                                    </ListView.ItemContainerTransitions>
+                                </ListView>
                                 <StackPanel
                                     x:Name="EmptyChatState"
                                     HorizontalAlignment="Center"
@@ -376,8 +418,9 @@
                             <Grid
                                 x:Name="ComposerPulseHost"
                                 Grid.Row="1"
-                                MaxWidth="960"
-                                Margin="0,14,0,0"
+                                MaxWidth="{StaticResource ConversationWidth}"
+                                Margin="28,0,28,20"
+                                SizeChanged="ComposerPulseHost_SizeChanged"
                                 HorizontalAlignment="Stretch">
                                 <Border
                                     x:Name="ComposerBorder"
@@ -385,6 +428,7 @@
                                     HorizontalAlignment="Stretch"
                                     AllowDrop="True"
                                     CornerRadius="16"
+                                    Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
                                     Style="{StaticResource AsukaCardStyle}">
                                     <Border.OpacityTransition>
                                         <ScalarTransition Duration="0:0:0.16" />
@@ -457,7 +501,7 @@
                                     <TextBox
                                         x:Name="ComposerTextBox"
                                         Grid.Row="3"
-                                        MinHeight="64"
+                                        MinHeight="48"
                                         MaxHeight="160"
                                         Margin="0,8"
                                         AcceptsReturn="True"
@@ -556,7 +600,9 @@
                             </Grid.RowDefinitions>
                             <Grid ColumnSpacing="10">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                <TextBox x:Name="ConversationSearchBox" PlaceholderText="Search name, group or ID" AutomationProperties.Name="Search people and groups" />
+                                <local:SearchField>
+                                    <TextBox Padding="34,5,10,6" x:Name="ConversationSearchBox" PlaceholderText="Search name, group or ID" AutomationProperties.Name="Search people and groups" />
+                                </local:SearchField>
                                 <Button x:Name="NewButton" Grid.Column="1" Content="New" Style="{StaticResource AccentButtonStyle}">
                                     <Button.Flyout>
                                         <MenuFlyout>
@@ -740,9 +786,7 @@
 
                     </Grid>
 
-                    <Border x:Name="ProtocolPanel" Grid.Column="1"
-                            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0" Visibility="Collapsed">
+                    <Border x:Name="ProtocolPanel" Grid.Column="1" Style="{StaticResource DockedInspector}" Visibility="Collapsed">
                         <local:ProtocolInspector x:Name="ProtocolInspectorHost" />
                     </Border>
 
@@ -800,10 +844,12 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="150" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox
-                                        x:Name="InlineConsoleSearchBox"
-                                        AutomationProperties.Name="Search inline console"
-                                        PlaceholderText="Search activity" />
+                                    <local:SearchField>
+                                        <TextBox Padding="34,5,10,6"
+                                            x:Name="InlineConsoleSearchBox"
+                                            AutomationProperties.Name="Search inline console"
+                                            PlaceholderText="Search activity" />
+                                    </local:SearchField>
                                     <ComboBox
                                         x:Name="InlineConsoleCategoryBox"
                                         Grid.Column="1"

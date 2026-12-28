@@ -111,7 +111,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private Button CreateReplyPreview(ReplySegment reply, Brush? foreground = null)
+    private Button CreateReplyPreview(ReplySegment reply)
     {
         var target = _environment.Messages.FirstOrDefault(item => item.Id == reply.MessageId);
         var heading = new TextBlock
@@ -144,9 +144,7 @@ public sealed partial class MainWindow
         content.Children.Add(preview);
         var card = new Border
         {
-            CornerRadius = new CornerRadius(6),
-            BorderThickness = new Thickness(3, 0, 0, 0),
-            Padding = new Thickness(10, 8, 10, 8),
+            Style = (Style)Application.Current.Resources["MessageQuote"],
             Child = content,
         };
         var button = new Button
@@ -161,24 +159,6 @@ public sealed partial class MainWindow
             CornerRadius = new CornerRadius(6),
             IsEnabled = target is not null,
         };
-        void UpdateColors()
-        {
-            var dark = button.ActualTheme == ElementTheme.Dark;
-            var outgoing = foreground is not null;
-            card.Background = new SolidColorBrush(outgoing
-                ? Windows.UI.Color.FromArgb(255, 17, 77, 170)
-                : dark ? Windows.UI.Color.FromArgb(255, 29, 33, 40) : Windows.UI.Color.FromArgb(255, 246, 247, 249));
-            card.BorderBrush = new SolidColorBrush(outgoing || dark
-                ? Windows.UI.Color.FromArgb(255, 177, 211, 255) : Windows.UI.Color.FromArgb(255, 55, 112, 191));
-            heading.Foreground = foreground ?? new SolidColorBrush(dark
-                ? Windows.UI.Color.FromArgb(255, 185, 216, 255) : Windows.UI.Color.FromArgb(255, 37, 77, 133));
-            icon.Foreground = heading.Foreground;
-            preview.Foreground = new SolidColorBrush(outgoing
-                ? Windows.UI.Color.FromArgb(255, 224, 236, 255)
-                : dark ? Windows.UI.Color.FromArgb(255, 220, 225, 232) : Windows.UI.Color.FromArgb(255, 65, 72, 82));
-        }
-        button.ActualThemeChanged += (_, _) => UpdateColors();
-        UpdateColors();
         ToolTipService.SetToolTip(button, target is null ? "The original message is outside the loaded history." : "Jump to the original message");
         AutomationProperties.SetName(button, $"{heading.Text}. {preview.Text}");
         button.Click += (_, _) =>
@@ -220,7 +200,9 @@ public sealed partial class MainWindow
                 Padding = new Thickness(8, 3, 8, 3),
                 BorderThickness = new Thickness(selected ? 2 : 1),
                 CornerRadius = new CornerRadius(12),
-                Margin = new Thickness(0, 0, 4, 4),
+                VerticalAlignment = VerticalAlignment.Center,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 4, 0),
             };
             var names = group.Select(reaction => _environment.Personas.FirstOrDefault(persona => persona.Id == reaction.UserId)?.DisplayName ?? reaction.UserId);
             ToolTipService.SetToolTip(button, string.Join(", ", names));
@@ -305,11 +287,20 @@ public sealed partial class MainWindow
             return DiscordReaction.TryParse(reaction, out var name, out var id) && id is not null ? $":{name}:" : reaction;
         if (type == "face")
         {
-            return reaction switch { "76" => "👍", "14" => "🙂", "66" => "❤", "4" => "😎", "5" => "😭", _ => $"Face {reaction}" };
+            return FaceGlyph(reaction) ?? $"Face {reaction}";
         }
 
         return int.TryParse(reaction, out var codePoint) && System.Text.Rune.IsValid(codePoint)
             ? new System.Text.Rune(codePoint).ToString() : reaction;
     }
 
+    private static string? FaceGlyph(string id) => id switch
+    {
+        "76" => "👍",
+        "14" => "🙂",
+        "66" => "❤️",
+        "4" => "😎",
+        "5" => "😭",
+        _ => null,
+    };
 }
