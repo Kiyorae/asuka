@@ -218,6 +218,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             {
                 await InitializeShowcaseAsync(cancellationToken);
                 _initialized = true;
+                await InitializeMcpHostAsync(cancellationToken);
                 RaisePropertyChanged(nameof(CanCompose));
                 return;
             }
@@ -322,6 +323,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
                 "Ready",
                 $"Sending as {CurrentPersona.DisplayName}; protocol bot is {BotPersona.DisplayName} ({BotPersona.Id}).");
             _initialized = true;
+            await InitializeMcpHostAsync(cancellationToken);
         }
         catch (Exception exception)
         {
@@ -954,6 +956,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             }
 
             AddLog("Lifecycle", "Stopping", "Closing protocol transports and application storage.");
+            await ShutdownMcpAsync();
             await StopShowcaseAsync();
             Task[] outstandingRefreshes;
             lock (_refreshTasksGate)

@@ -58,6 +58,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         {
             if (ReferenceEquals(_environment, environment) && ReferenceEquals(_owner, owner))
             {
+                InitializeMcp(environment);
                 LoadDraft();
                 return;
             }
@@ -68,6 +69,7 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         _environment = environment;
         _owner = owner;
         if (owner is SettingsWindow) ResetButton.Content = "Cancel";
+        InitializeMcp(environment);
         var diagnostics = environment.Diagnostics;
         ErrorReportingToggle.IsEnabled = diagnostics is not null;
         ErrorReportingToggle.IsOn = diagnostics?.Enabled == true;

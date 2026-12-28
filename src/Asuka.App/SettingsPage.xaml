@@ -232,6 +232,61 @@
                     </controls:SettingsExpander>
                 </StackPanel>
 
+                <StackPanel x:Name="McpSection" Spacing="4">
+                    <TextBlock Text="Model Context Protocol (MCP)" Style="{StaticResource SectionHeading}" />
+                    <controls:SettingsCard Header="Local MCP server">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE71B;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <TextBlock x:Name="McpEndpointText" TextWrapping="Wrap" Style="{StaticResource SettingHint}" IsTextSelectionEnabled="True" />
+                        </controls:SettingsCard.Description>
+                        <ToggleSwitch x:Name="McpEnabledSwitch" AutomationProperties.Name="Local MCP server" />
+                    </controls:SettingsCard>
+                    <controls:SettingsExpander x:Name="McpAccessExpander" Header="Client access"
+                            Description="Only connect trusted clients. All access levels can read chats.">
+                        <controls:SettingsExpander.HeaderIcon>
+                            <FontIcon Glyph="&#xE72E;" FontSize="18" />
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Port"
+                                    Description="Local connections only.">
+                                <TextBox x:Name="McpPortBox" Width="136" InputScope="Number" AutomationProperties.Name="MCP port" Text="15700" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Access level"
+                                    Description="Write access allows messages and events. Administrators can also manage users and groups.">
+                                <ComboBox x:Name="McpAccessBox" AutomationProperties.Name="MCP access level" Width="208" />
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Access token">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock x:Name="McpTokenMask" TextWrapping="Wrap" Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="McpCopyButton" Content="Copy token" Click="McpCopy_Click" />
+                                    <Button x:Name="McpRotateButton" Content="Rotate" Click="McpRotate_Click" />
+                                </StackPanel>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Client configuration"
+                                    Description="Includes the active token. Paste only into a trusted client.">
+                                <Button x:Name="McpConfigButton" Content="Copy configuration" Click="McpCopy_Click" />
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
+                    <controls:SettingsCard Header="Server status">
+                        <controls:SettingsCard.HeaderIcon>
+                            <FontIcon Glyph="&#xE9D9;" FontSize="18" />
+                        </controls:SettingsCard.HeaderIcon>
+                        <controls:SettingsCard.Description>
+                            <StackPanel Spacing="2">
+                                <TextBlock x:Name="McpStatusText" TextWrapping="Wrap" Style="{StaticResource SettingHint}" />
+                                <TextBlock Text="Apply MCP changes separately from the other settings." Style="{StaticResource SettingHint}" />
+                            </StackPanel>
+                        </controls:SettingsCard.Description>
+                        <Button x:Name="McpApplyButton" Content="Apply MCP settings" Click="McpApply_Click" />
+                    </controls:SettingsCard>
+                    <InfoBar x:Name="McpFeedback" IsOpen="False" />
+                </StackPanel>
+
                 <StackPanel Spacing="4">
                     <TextBlock Text="Diagnostics &amp; storage" Style="{StaticResource SectionHeading}" />
                     <controls:SettingsCard Header="Send redacted diagnostics">

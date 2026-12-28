@@ -38,6 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Asuka.Core/Asuka.Core.csproj" />
+    <ProjectReference Include="../Asuka.Mcp/Asuka.Mcp.csproj" />
     <ProjectReference Include="../Asuka.Protocols/Asuka.Protocols.csproj" />
   </ItemGroup>
 </Project>

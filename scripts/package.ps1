@@ -149,6 +149,7 @@ if ($CertificateThumbprint) {
 Push-Location $repositoryRoot
 try {
     Copy-SourceTree 'Asuka.Core'
+    Copy-SourceTree 'Asuka.Mcp'
     Copy-SourceTree 'Asuka.Protocols'
     Copy-SourceTree 'Asuka.App'
     # Protocols resolves ../../native and ../../scripts relative to the staged

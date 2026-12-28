@@ -29,11 +29,13 @@ Extract the artifact and compare the MSIX SHA-256 with the value in the run summ
 
 For a reverse OneBot connection, run the adapter as the WebSocket listener and point Asuka at it. The default paths are `/onebot/v11/ws` and `/onebot/v12/ws`.
 
+## Connect an MCP client
+
+Open **MCP → MCP settings** in the title bar, enable the local server and choose **Apply MCP settings**. The default endpoint is `http://127.0.0.1:15700/mcp`. Use **Copy MCP client config** to connect a trusted Streamable HTTP client. The copied JSON includes a private bearer token. The server starts disabled and defaults to read-only access. [MCP tools, permissions and examples](docs/MCP.md)
+
 ## Run from source
 
 Install the .NET SDK selected by `global.json`, Windows SDK 10.0.26100, and the Visual Studio C++ build tools. Open `Asuka.slnx`, select `Asuka.App`, and run the **Asuka (Unpackaged)** profile with **Debug | x64**. [.NET SDK configuration](global.json)
-
-The app uses Windows App SDK `2.7.2` (Stable). The activity log uses a virtualized WinUI ListView with sortable, resizable columns.
 
 Run the repository checks with `./scripts/check.ps1`. To explore the app with sample conversations in a separate workspace, run `./scripts/run-demo.ps1`.
 

@@ -98,6 +98,8 @@ public sealed partial class MainWindow : Window
         RootGrid.DataContext = environment;
         ActivityLogsPage.Initialize(environment, this);
         SettingsPageHost.Initialize(environment, this);
+        _environment.McpStateChanged += UpdateMcpStatus;
+        UpdateMcpStatus();
         PendingRequestList.ItemsSource = environment.PendingRequests;
         ConversationList.ItemsSource = _visibleConversations;
         ProtocolInspectorHost.Initialize(environment);
@@ -231,6 +233,7 @@ public sealed partial class MainWindow : Window
     {
         _environment.AddLog("Lifecycle", "Window closing", "The main workspace is closing.");
         _closed = true;
+        _environment.McpStateChanged -= UpdateMcpStatus;
         if (!_loaded) _startupReady.TrySetCanceled();
         DisposeShowcasePlayback();
         AppNavigationView.UnregisterPropertyChangedCallback(
@@ -2660,6 +2663,8 @@ public sealed partial class MainWindow : Window
 
     private void ApplyQueuedNavigationFocus(string pageTag)
     {
+        if (_showMcpSettings && pageTag == "settings") SettingsPageHost.BringMcpIntoView();
+        _showMcpSettings = false;
         if (_pendingNavigationFocus is not { } control
             || !string.Equals(_pendingNavigationFocusPageTag, pageTag, StringComparison.Ordinal))
         {

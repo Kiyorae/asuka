@@ -4,6 +4,7 @@
 | --- | --- |
 | [Asuka.App](../src/Asuka.App/AppEnvironment.cs) | Native WinUI client. Owns the workspace, selected identities and session lifetime. Refreshes views from store changes. |
 | [Asuka.Core](../src/Asuka.Core/Services/PlatformService.cs) | Domain model, permission checks, SQLite transactions and domain events. Both the UI and protocol adapters call this layer. |
+| [Asuka.Mcp](../src/Asuka.Mcp/McpHost.cs) | Loopback Streamable HTTP server. Registers the tools allowed by the current access level and authenticates requests. The [workspace adapter](../src/Asuka.App/AppEnvironment.Mcp.cs) dispatches calls on the WinUI thread and serializes mutations. |
 | [Asuka.Protocols](../src/Asuka.Protocols/ProtocolSession.cs) | Translates protocol requests and domain events. Manages HTTP, WebSocket and webhook connections for the selected adapter. |
 
 ## From a group change to a bot event

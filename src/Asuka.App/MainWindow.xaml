@@ -38,6 +38,39 @@
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/Akame.png" />
             </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <Button x:Name="McpStatusButton" Margin="0,0,8,0" Padding="12,4"
+                        MinHeight="30" VerticalContentAlignment="Center"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        AutomationProperties.Name="Local MCP server">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Grid Width="16" Height="16">
+                            <FontIcon FontSize="14" Glyph="&#xE71B;" VerticalAlignment="Center" />
+                            <Grid x:Name="McpStateIndicator" Width="8" Height="8" Margin="0,0,-2,-2"
+                                  HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                  AutomationProperties.AccessibilityView="Raw">
+                                <Ellipse x:Name="McpOffDot" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Ellipse x:Name="McpRunningDot" Fill="{ThemeResource SystemFillColorSuccessBrush}" Visibility="Collapsed" />
+                                <Ellipse x:Name="McpCautionDot" Fill="{ThemeResource SystemFillColorCautionBrush}" Visibility="Collapsed" />
+                                <Ellipse x:Name="McpFailedDot" Fill="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed" />
+                            </Grid>
+                        </Grid>
+                        <TextBlock Text="MCP" Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextLineBounds="Tight" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout x:Name="McpStatusFlyout" Placement="BottomEdgeAlignedRight">
+                            <StackPanel Width="264" Spacing="12">
+                                <TextBlock Text="Local MCP server" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="McpFlyoutStatus" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="McpFlyoutEndpoint" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                <Button Content="MCP settings" HorizontalAlignment="Stretch" Click="OpenMcpSettings_Click" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </TitleBar.RightHeader>
         </TitleBar>
 
         <NavigationView
