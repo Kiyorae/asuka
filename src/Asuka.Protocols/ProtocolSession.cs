@@ -75,6 +75,13 @@ public sealed partial class ProtocolSession : IAsyncDisposable
 
     public event EventHandler<Exception>? OutboundDeliveryFailed;
     public event EventHandler<Exception>? DeferredActionFailed;
+    public event EventHandler<ProtocolFailure>? ProtocolFailed;
+
+    private void NotifyFailure(ProtocolFailureKind kind, TrafficDirection? direction, Exception? error = null)
+    {
+        try { ProtocolFailed?.Invoke(this, new ProtocolFailure(kind, direction, error)); }
+        catch (Exception) { /* A diagnostics observer cannot change a protocol response. */ }
+    }
 
     private void OnScheduledActionFailed(object? sender, OneBotScheduledActionFailure failure) =>
         DeferredActionFailed?.Invoke(this, new InvalidOperationException($"Deferred action {failure.Action} failed with code {failure.RetCode}."));
@@ -284,6 +291,22 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         {
             KeepAliveInterval = TimeSpan.FromSeconds(20),
         });
+        app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context).ConfigureAwait(false);
+                if (context.Response.StatusCode >= 400 && !context.Items.ContainsKey(ObservedReply)
+                    && !sessionToken.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested)
+                    NotifyFailure(context.Response.StatusCode >= 500 ? ProtocolFailureKind.HttpServer
+                        : ProtocolFailureKind.HttpClient, TrafficDirection.Reply);
+            }
+            catch (Exception error) when (!sessionToken.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested)
+            {
+                NotifyFailure(ProtocolFailureKind.Request, TrafficDirection.InboundCall, error);
+                throw;
+            }
+        });
         app.Run(context => _implementation is BotApiProtocol botApi
             ? HandleBotApiRequestAsync(botApi, context, sessionToken)
             : milky
@@ -339,7 +362,11 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         try
         {
             if (context.Request.Path == "/gateway" && context.WebSockets.IsWebSocketRequest)
+            {
                 await api.HandleGatewayAsync(context, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested && context.Features.Get<ProtocolFailure>() is { } failure)
+                    NotifyFailure(failure.Kind, failure.Direction, failure.Error);
+            }
             else
             {
                 using var botAction = HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)
@@ -363,8 +390,11 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         finally
         {
             if (!token.IsCancellationRequested)
+            {
+                context.Items[ObservedReply] = true;
                 ObserveTraffic(new TrafficEntry(TrafficDirection.Reply, $"{route} → {context.Response.StatusCode}",
                     new JsonObject { ["http_status"] = context.Response.StatusCode }));
+            }
         }
     }
 
@@ -720,7 +750,9 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         return true;
     }
 
-    private static async Task WriteMilkyFailureAsync(
+    private static readonly object ObservedReply = new();
+
+    private async Task WriteMilkyFailureAsync(
         HttpContext context,
         int retCode,
         string message,
@@ -733,6 +765,8 @@ public sealed partial class ProtocolSession : IAsyncDisposable
             ["retcode"] = retCode,
             ["message"] = message,
         };
+        if (httpStatus < 400 && !cancellationToken.IsCancellationRequested)
+            NotifyFailure(ProtocolFailureKind.Reply, TrafficDirection.Reply);
         context.Response.StatusCode = httpStatus;
         context.Response.ContentType = "application/json; charset=utf-8";
         await context.Response.WriteAsync(payload.ToCompactJson(), cancellationToken).ConfigureAwait(false);
@@ -765,10 +799,13 @@ public sealed partial class ProtocolSession : IAsyncDisposable
             }
             catch (Exception error) when (_settings.AutoReconnect && !cancellationToken.IsCancellationRequested)
             {
+                NotifyFailure(ProtocolFailureKind.Reconnect, null, error);
                 SetState(new SessionState(SessionStateKind.Connecting, Error: error.Message));
             }
             catch (Exception error)
             {
+                if (!cancellationToken.IsCancellationRequested)
+                    NotifyFailure(ProtocolFailureKind.Connect, null, error);
                 SetState(new SessionState(SessionStateKind.Failed, Error: error.Message));
                 return;
             }
@@ -992,6 +1029,11 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
+        catch (Exception error)
+        {
+            NotifyFailure(ProtocolFailureKind.EventPump, TrafficDirection.OutboundEvent, error);
+            throw;
+        }
     }
 
     private async Task RunHeartbeatLoopAsync(TimeSpan interval, CancellationToken cancellationToken)
@@ -1019,6 +1061,11 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+        }
+        catch (Exception error)
+        {
+            NotifyFailure(ProtocolFailureKind.Heartbeat, TrafficDirection.OutboundEvent, error);
+            throw;
         }
     }
 
@@ -1052,6 +1099,10 @@ public sealed partial class ProtocolSession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+        }
+        catch (OperationCanceledException error)
+        {
+            OutboundDeliveryFailed?.Invoke(this, new TimeoutException("Webhook delivery timed out.", error));
         }
         catch (Exception error)
         {

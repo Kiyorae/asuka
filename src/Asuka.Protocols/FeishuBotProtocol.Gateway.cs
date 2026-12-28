@@ -74,11 +74,15 @@ public sealed partial class FeishuBotProtocol
                 peer.Packets.Writer.TryComplete();
                 await writer.ConfigureAwait(false);
             }
+            RecordGatewayClose(context, status);
             await socket.CloseOutputAsync(status, null, lifetime.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (WebSocketException) { }
-        catch (IOException) { }
+        catch (Exception error) when (error is WebSocketException or IOException)
+        {
+            if (!token.IsCancellationRequested)
+                context.Features.Set(new ProtocolFailure(ProtocolFailureKind.Gateway, null, error));
+        }
         finally
         {
             lock (_gatewaySync) _peers.Remove(peer);

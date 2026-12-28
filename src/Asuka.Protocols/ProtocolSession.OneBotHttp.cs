@@ -414,6 +414,10 @@ public sealed partial class ProtocolSession
         {
             ObserveTraffic(new TrafficEntry(TrafficDirection.Reply, $"{action} → {reply.RetCode}", envelope));
         }
+        else if (!reply.IsSuccess && !context.RequestAborted.IsCancellationRequested)
+        {
+            NotifyFailure(ProtocolFailureKind.Request, TrafficDirection.InboundCall);
+        }
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "application/json; charset=utf-8";
         await context.Response.WriteAsync(envelope.ToCompactJson(), context.RequestAborted).ConfigureAwait(false);

@@ -109,15 +109,26 @@ public abstract partial class BotApiProtocol
                 peer.Output.Writer.TryComplete();
                 await writer.ConfigureAwait(false);
             }
+            RecordGatewayClose(context, close);
             await socket.CloseOutputAsync(close, null, lifetime.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
-        catch (WebSocketException) { }
-        catch (IOException) { }
+        catch (Exception error) when (error is WebSocketException or IOException)
+        {
+            if (!token.IsCancellationRequested)
+                context.Features.Set(new ProtocolFailure(ProtocolFailureKind.Gateway, null, error));
+        }
         finally
         {
             lock (_gatewayLock) _gatewayPeers.Remove(peer);
         }
+    }
+
+    private protected static void RecordGatewayClose(HttpContext context, WebSocketCloseStatus status)
+    {
+        if (status is WebSocketCloseStatus.NormalClosure or WebSocketCloseStatus.EndpointUnavailable
+            or WebSocketCloseStatus.Empty) return;
+        context.Features.Set(new ProtocolFailure(ProtocolFailureKind.Gateway, TrafficDirection.InboundCall));
     }
 
     private async Task WriteGatewayPacketsAsync(GatewayPeer peer, WebSocket socket, CancellationToken token)
