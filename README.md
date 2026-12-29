@@ -80,12 +80,12 @@ and defaults to read-only access. [Set up a client and explore the available too
 
 ## Diagnostics
 
-Asuka sends redacted errors, app events, protocol activity counts and sampled startup timings
+Asuka sends redacted errors, app events, protocol activity counts and sampled performance timings
 to Sentry by default. Reports exclude chat text, credentials, file paths and raw payloads.
 Sentry may infer your approximate location from the connection.
 
 To opt out in both workspaces, turn off **Send redacted diagnostics** under
-**Settings → Diagnostics & storage**. [What gets reported](docs/DEVELOPMENT.md#sentry-diagnostics)
+**Settings → Diagnostics & storage**. Expand the same row for the privacy checklist. [What gets reported](docs/DEVELOPMENT.md#sentry-diagnostics)
 
 ## Project links
 

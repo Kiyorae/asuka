@@ -61,7 +61,19 @@ Never move a published tag. To change a published build, increase the version ag
 
 Asuka includes the public client DSN for `balconyjh/asuka-windows` in `ErrorReporter.cs`. No environment variable is required. To use another project, set `ASUKA_SENTRY_DSN` or `SENTRY_DSN` before launch. The app-specific variable takes precedence. An invalid override or `ASUKA_SENTRY_DSN=off` disables reporting. Keep private credentials out of the repository.
 
-Diagnostics default to on. Turn off **Send redacted diagnostics** in **Settings → Diagnostics & storage** to stop new reports across restarts. This preference is shared by the normal and demo workspaces. Asuka samples the duration of workspace and protocol startup at 100% in Debug (`development`) and 10% in Release (`production`).
+Diagnostics default to on. Turn off **Send redacted diagnostics** in **Settings → Diagnostics & storage** to stop new reports across restarts. This preference is shared by the normal and demo workspaces. Expand the switch row to review the privacy checklist.
+
+Performance sampling is independent per operation at 100% in Debug (`development`) and 10% in Release (`production`). Only completed operations send timings. Disabling diagnostics invalidates in-progress timings, even if reporting resumes before they finish. Reports already queued by the SDK may still arrive.
+
+| Transaction | Timed work |
+| --- | --- |
+| `workspace.open` | Workspace startup |
+| `session.start` | Protocol session startup |
+| `chat.open` | Resolve the title and refresh membership and messages for the selected chat |
+| `message.send` | Platform send call after validation, without waiting for recipient confirmation |
+| `attachment.prepare` | Open the file, store its contents locally and save asset metadata |
+
+Transactions use fixed names, timestamps, generated trace identifiers, release and environment. They carry no conversation, message, account or file identifiers.
 
 Release Health tracks a fresh session per run without a persistent device identifier. Sentry Logs receives fixed event names for startup, window activation, navigation, workspace operations, connection changes, restarts and shutdown. Protocol traffic is counted by protocol, transport and direction. Logs are batched for up to five seconds or 100 entries and flushed on shutdown. Turning off diagnostics discards unsent log batches.
 
