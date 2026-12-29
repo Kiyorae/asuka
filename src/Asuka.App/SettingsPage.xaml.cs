@@ -74,8 +74,8 @@ public sealed partial class SettingsPage : UserControl, IDisposable
         ErrorReportingToggle.IsEnabled = diagnostics is not null;
         ErrorReportingToggle.IsOn = diagnostics?.Enabled == true;
         ErrorReportingStatus.Text = diagnostics is null
-            ? "No Sentry project is configured. Error reporting is off."
-            : "Reports include session health, startup timings, app events, protocol activity counts and redacted errors. Chat text, credentials, payloads and file paths are excluded. Sentry can infer your approximate location from the connection. Changes apply immediately.";
+            ? "Sentry diagnostics are unavailable. Expand for privacy details."
+            : $"By default, Asuka sends redacted errors, activity and session health to Sentry and samples {ErrorReporter.TraceSampleRate:P0} of supported operations for performance. Expand for privacy details.";
         ErrorReportingToggle.Toggled += ErrorReportingToggle_Toggled;
         _initialized = true;
         RootGrid.RequestedTheme = WindowChrome.ToElementTheme(environment.Preferences.Theme);

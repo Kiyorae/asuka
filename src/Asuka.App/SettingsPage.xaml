@@ -289,15 +289,49 @@
 
                 <StackPanel Spacing="4">
                     <TextBlock Text="Diagnostics &amp; storage" Style="{StaticResource SectionHeading}" />
-                    <controls:SettingsCard Header="Send redacted diagnostics">
-                        <controls:SettingsCard.HeaderIcon>
+                    <controls:SettingsExpander Header="Send redacted diagnostics">
+                        <controls:SettingsExpander.HeaderIcon>
                             <FontIcon Glyph="&#xE9D9;" FontSize="18" />
-                        </controls:SettingsCard.HeaderIcon>
-                        <controls:SettingsCard.Description>
+                        </controls:SettingsExpander.HeaderIcon>
+                        <controls:SettingsExpander.Description>
                             <TextBlock x:Name="ErrorReportingStatus" TextWrapping="Wrap" Style="{StaticResource SettingHint}" />
-                        </controls:SettingsCard.Description>
-                        <ToggleSwitch x:Name="ErrorReportingToggle" AutomationProperties.Name="Send redacted diagnostics to Sentry" />
-                    </controls:SettingsCard>
+                        </controls:SettingsExpander.Description>
+                        <controls:SettingsExpander.Content>
+                            <ToggleSwitch x:Name="ErrorReportingToggle" AutomationProperties.Name="Send redacted diagnostics to Sentry" />
+                        </controls:SettingsExpander.Content>
+                        <controls:SettingsExpander.Items>
+                            <controls:SettingsCard Header="Performance">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock Text="Asuka times workspace and protocol startup, opening a chat, sending a message and preparing an attachment. Samples contain a fixed operation name, start and end times, and random trace identifiers." Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Errors">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock Text="Reports include severity, exception type or failure category, and up to 64 Asuka stack frames with class, method and available line numbers. Asuka replaces the error message with [Filtered] before sending." Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Activity and protocol counts">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock Text="Asuka sends timestamps, severity and counts for fixed events such as window activation, navigation, settings changes, connections, attachments and MCP tool use. Protocol counts include protocol, transport, direction and failure category." Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Session health">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock Text="A fresh session ID links activity during a run. Reports can include session times, exit status, error count, app and SDK versions, build environment and random event IDs. Asuka sends no persistent device ID." Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Excluded from reports">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock Text="Chat text, account and conversation IDs, names, attachment contents and filenames, paths, credentials, tokens, server URLs, request headers, raw protocol data, MCP arguments and local log text stay out of reports." Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                            </controls:SettingsCard>
+                            <controls:SettingsCard Header="Network and controls">
+                                <controls:SettingsCard.Description>
+                                    <TextBlock Text="Sentry receives your connection IP and may infer your approximate location. This setting applies to both normal and demo workspaces and persists across restarts. Turning it off stops new reports and clears pending app logs. Reports already handed to Sentry’s SDK may still arrive." Style="{StaticResource SettingHint}" />
+                                </controls:SettingsCard.Description>
+                            </controls:SettingsCard>
+                        </controls:SettingsExpander.Items>
+                    </controls:SettingsExpander>
                     <controls:SettingsCard Header="Local data"
                             Description="Open the folder containing workspace settings and conversations.">
                         <controls:SettingsCard.HeaderIcon>
