@@ -60,14 +60,20 @@ public sealed class ErrorReporterTests
     }
 
     [TestMethod]
-    public void StartupTimingSendsOnlyTheNamedOperationAndTraceContext()
+    [DataRow("Workspace", "workspace.open")]
+    [DataRow("Session", "session.start")]
+    [DataRow("OpenChat", "chat.open")]
+    [DataRow("SendMessage", "message.send")]
+    [DataRow("PrepareAttachment", "attachment.prepare")]
+    public void TimingSendsOnlyTheNamedOperationAndTraceContext(string operation, string name)
     {
         var receiver = new Receiver();
         using (var reporter = ErrorReporter.Create("https://public@example.invalid/1", () => receiver))
         {
             Assert.IsNotNull(reporter);
-            Assert.IsNull(reporter.BeginStartup(ErrorReporter.Startup.Session, 0));
-            var finish = reporter.BeginStartup(ErrorReporter.Startup.Workspace, 1);
+            Assert.IsNull(reporter.BeginTiming(ErrorReporter.Operation.Session, 0));
+            Assert.IsNull(reporter.BeginTiming((ErrorReporter.Operation)999, 1));
+            var finish = reporter.BeginTiming(Enum.Parse<ErrorReporter.Operation>(operation), 1);
             Assert.IsNotNull(finish);
             finish();
             finish();
@@ -75,7 +81,7 @@ public sealed class ErrorReporterTests
 
         using var document = JsonDocument.Parse(receiver.Envelopes.Single().Split('\n')[2]);
         var payload = document.RootElement;
-        Assert.AreEqual("workspace.open", payload.GetProperty("transaction").GetString());
+        Assert.AreEqual(name, payload.GetProperty("transaction").GetString());
         foreach (var context in payload.GetProperty("contexts").EnumerateObject())
             Assert.AreEqual("trace", context.Name);
         foreach (var key in new[] { "user", "server_name", "request", "extra", "breadcrumbs", "tags", "spans" })
@@ -230,6 +236,31 @@ public sealed class ErrorReporterTests
     }
 
     [TestMethod]
+    public void ReEnablingDiagnosticsDoesNotResumeOldTimings()
+    {
+        var directory = Directory.CreateTempSubdirectory("asuka-timings-");
+        try
+        {
+            var receiver = new Receiver();
+            using (var reporter = ErrorReporter.CreateForDesktop("https://public@example.invalid/1",
+                () => Path.Combine(directory.FullName, "startup.json"), () => receiver))
+            {
+                Assert.IsNotNull(reporter);
+                var finish = reporter.BeginTiming(ErrorReporter.Operation.SendMessage, 1);
+                Assert.IsNotNull(finish);
+                reporter.SetEnabled(false);
+                reporter.SetEnabled(true);
+                finish();
+            }
+            Assert.IsEmpty(receiver.Envelopes);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void DisablingDiagnosticsDropsBufferedLogsAndStopsSessionUpdates()
     {
         var directory = Directory.CreateTempSubdirectory("asuka-diagnostics-");
@@ -246,7 +277,7 @@ public sealed class ErrorReporterTests
                 reporter.Log("Lifecycle", "Window shown");
                 reporter.Capture(new InvalidOperationException());
                 reporter.Protocol(ProtocolKind.OneBotV12, TransportMode.OneBotHttpServer, ProtocolFailureKind.Reply);
-                Assert.IsNull(reporter.BeginStartup(ErrorReporter.Startup.Workspace));
+                Assert.IsNull(reporter.BeginTiming(ErrorReporter.Operation.Workspace));
             }
             Assert.HasCount(1, receiver.Payloads("session"));
             Assert.HasCount(1, receiver.Envelopes);

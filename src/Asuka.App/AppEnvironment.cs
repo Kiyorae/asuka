@@ -403,7 +403,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
         RaisePropertyChanged(nameof(ConnectionButtonText));
         try
         {
-            var finishStartup = _reporter?.BeginStartup(ErrorReporter.Startup.Session);
+            var finishStartup = _reporter?.BeginTiming(ErrorReporter.Operation.Session);
             await session.StartAsync(cancellationToken);
             finishStartup?.Invoke();
             AddLog("Connection", "Started", $"{Preferences.Protocol.DisplayName()} using {settings.Transport}.");
@@ -654,6 +654,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             }
         }
 
+        var finishOpen = _reporter?.BeginTiming(ErrorReporter.Operation.OpenChat);
         var version = ++_chatSelectionVersion;
         _isSelectingChat = true;
         RaisePropertyChanged(nameof(CanCompose));
@@ -676,6 +677,7 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             SelectedChatChanged?.Invoke(this, EventArgs.Empty);
             await RefreshSelectedGroupMembershipAsync(cancellationToken);
             await RefreshMessagesAsync(cancellationToken);
+            if (version == _chatSelectionVersion) finishOpen?.Invoke();
         }
         finally
         {
@@ -751,24 +753,29 @@ public sealed partial class AppEnvironment : BindableBase, IAsyncDisposable
             throw new InvalidOperationException("The conversation, sending identity or protocol changed. Review the anonymous draft and try again.");
         }
 
-        return await Platform.SendMessageAsync(
+        var finishSend = _reporter?.BeginTiming(ErrorReporter.Operation.SendMessage);
+        var message = await Platform.SendMessageAsync(
             chat.Scene,
             chat.PeerId,
             persona.Id,
             bot.Id,
             content,
             cancellationToken);
+        finishSend?.Invoke();
+        return message;
     }
 
     public async Task<AttachmentDraft> CreateAttachmentAsync(
         StorageFile file,
         CancellationToken cancellationToken = default)
     {
+        var finishPrepare = _reporter?.BeginTiming(ErrorReporter.Operation.PrepareAttachment);
         await using var source = await file.OpenStreamForReadAsync();
         var mimeType = string.IsNullOrWhiteSpace(file.ContentType) || file.ContentType == "application/octet-stream"
             ? AssetStore.MimeTypeForFileName(file.Name) : file.ContentType;
         var asset = await Assets.StoreAsync(source, file.Name, mimeType, cancellationToken);
         await Platform.SaveAssetAsync(asset, cancellationToken);
+        finishPrepare?.Invoke();
         AddLog("Attachment", "Prepared", $"{file.Name} ({asset.ByteCount} bytes, {asset.Id}).");
         return new AttachmentDraft(file, asset);
     }

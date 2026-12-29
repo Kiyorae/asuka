@@ -59,7 +59,7 @@ public partial class App : Application, IAsyncDisposable
 
     private async Task LaunchWorkspaceAsync(LaunchActivatedEventArgs args)
     {
-        var finishStartup = _reporter?.BeginStartup(ErrorReporter.Startup.Workspace);
+        var finishStartup = _reporter?.BeginTiming(ErrorReporter.Operation.Workspace);
         var cancellationToken = _startupCancellation.Token;
         try
         {

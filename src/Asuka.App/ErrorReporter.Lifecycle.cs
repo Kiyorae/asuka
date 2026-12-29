@@ -55,6 +55,7 @@ internal sealed partial class ErrorReporter
 
     private void ResetSession()
     {
+        _timingScope = new object();
         _timer?.Dispose();
         _timer = null;
         _pending.Clear();

@@ -13,10 +13,10 @@ internal sealed partial class ErrorReporter : IDisposable
 
 #if DEBUG
     private const string EnvironmentName = "development";
-    private const double TraceSampleRate = 1.0;
+    internal const double TraceSampleRate = 1.0;
 #else
     private const string EnvironmentName = "production";
-    private const double TraceSampleRate = 0.1;
+    internal const double TraceSampleRate = 0.1;
 #endif
     private static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
     private static readonly string[] ProtocolTags = ["asuka.protocol", "asuka.transport", "asuka.failure", "asuka.direction"];
@@ -31,7 +31,7 @@ internal sealed partial class ErrorReporter : IDisposable
     {
         options.SetBeforeSendTransaction(transaction =>
         {
-            if (transaction.Name is not ("workspace.open" or "session.start")) return null;
+            if (!OperationNames.ContainsValue(transaction.Name)) return null;
             foreach (var key in transaction.Contexts.Keys.Where(key => key != "trace").ToArray())
                 transaction.Contexts.Remove(key);
             transaction.User = new SentryUser();
@@ -143,17 +143,38 @@ internal sealed partial class ErrorReporter : IDisposable
         }
     }
 
-    internal enum Startup { Workspace, Session }
+    internal enum Operation { Workspace, Session, OpenChat, SendMessage, PrepareAttachment }
 
-    internal Action? BeginStartup(Startup startup, double sampleRate = TraceSampleRate)
+    private static readonly Dictionary<Operation, string> OperationNames = new()
     {
-        if (!_enabled || Random.Shared.NextDouble() >= sampleRate) return null;
-        var name = startup == Startup.Workspace ? "workspace.open" : "session.start";
-        // Isolate timing from ambient spans, URLs and user data.
-        var trace = new TransactionTracer(DisabledHub.Instance, new TransactionContext(name, name, isSampled: true));
-        return () =>
+        [Operation.Workspace] = "workspace.open",
+        [Operation.Session] = "session.start",
+        [Operation.OpenChat] = "chat.open",
+        [Operation.SendMessage] = "message.send",
+        [Operation.PrepareAttachment] = "attachment.prepare",
+    };
+
+    private volatile object _timingScope = new();
+
+    internal Action? BeginTiming(Operation operation, double sampleRate = TraceSampleRate)
+    {
+        var scope = _timingScope;
+        if (!_enabled || Random.Shared.NextDouble() >= sampleRate ||
+            !OperationNames.TryGetValue(operation, out var name)) return null;
+        try
         {
-            if (!_enabled || trace.IsFinished) return;
+            // Isolate timing from ambient spans, URLs and user data.
+            var trace = new TransactionTracer(DisabledHub.Instance, new TransactionContext(name, name, isSampled: true));
+            return () => FinishTiming(trace, scope);
+        }
+        catch (Exception) { return null; }
+    }
+
+    private void FinishTiming(TransactionTracer trace, object scope)
+    {
+        lock (_gate)
+        {
+            if (!_enabled || scope != _timingScope || trace.IsFinished) return;
             try
             {
                 trace.Finish();
@@ -165,9 +186,9 @@ internal sealed partial class ErrorReporter : IDisposable
             }
             catch (Exception)
             {
-                // A timing failure must not undo a successful workspace or session start.
+                // A timing failure must not interrupt the operation.
             }
-        };
+        }
     }
 
     internal void Capture(Exception error, bool fatal = false) => CaptureCore(error, fatal, null);
